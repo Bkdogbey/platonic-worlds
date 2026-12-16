@@ -57,3 +57,11 @@ collect:
 preview:
   episode: 'dataset/episode_00000.tar' # episode tar
   fps: 50 # playback frame rate (50 = real time)
+
+# STL-JEPA recovery study -----------------------------------------------
+# After leaving the center zone, the car has to get back and stay.
+task:
+  center: 2.0 # the car is in the center zone within this distance of the road center
+  stay: 8 # recorded steps it has to stay after entering, about half a second
+  window: 30 # future steps the model imagines, 1.8 seconds
+  skip_intro: 20 # ignore the zoom-in at the start of each track
