@@ -1,13 +1,9 @@
-import json
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
 from dataset.torch_dataset import get_car_racing_dataloaders
-from env.collect import collect_episode
-from env.episode_data import build_dataset_info
+from env.collect import collect_dataset, recovery_run_args
 from env.preview_episode import load_episode, play_episode
-from env.race_env import FinishLineCarRacing
 from trainers.conv_jepa import train_conv_jepa
 from trainers.dynamics_trainer import format_results, run_dynamics_experiment, train_final_dynamics
 from trainers.encoder_trainer import run_encoder_training
@@ -23,43 +19,13 @@ config = load_config("configs")
 
 with skip_run("skip", "collect_env_data") as check, check():
     # Options live in the `collect` block of configs/config.yaml
-    args = SimpleNamespace(**config["collect"])
-    args.render = args.render or args.collection_mode == "watch"
-    collecting = args.collection_mode != "watch"
-    output_dir = Path(args.output).resolve()
-    if collecting:
-        output_dir.mkdir(parents=True)  # fails if the dataset already exists
+    collect_dataset(SimpleNamespace(**config["collect"]))
 
-    # Headless machines have no display, so use SDL's dummy video driver
-    if not args.render and not (
-        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
-    ):
-        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
-    dataset_info = build_dataset_info(args)
-    environment = FinishLineCarRacing(
-        continuous=True,
-        render_mode="human" if args.render else None,
-        domain_randomize=args.domain_randomize,
-    )
-    try:
-        for episode_id in range(args.episodes):
-            summary = collect_episode(environment, args, episode_id, output_dir)
-            dataset_info["episodes"].append(summary)
-            if collecting:
-                with (output_dir / "data_info.json").open("w") as info_file:
-                    json.dump(dataset_info, info_file, indent=2)
-            print(
-                f"[{episode_id + 1}/{args.episodes}] seed={summary['seed']} "
-                f"steps={summary['num_actions']} lap={summary['lap_progress']:.1%} "
-                f"stop={summary['stop_reason']}"
-            )
-            if summary["stop_reason"] == "user_closed":
-                break
-    finally:
-        environment.close()
-    if collecting:
-        print(f"Saved dataset to: {output_dir}")
+with skip_run("run", "collect_recovery_data") as check, check():
+    # Three runs for the recovery study; settings in `collect_recovery`
+    for run in config["collect_recovery"]["runs"]:
+        collect_dataset(recovery_run_args(config, run))
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():
