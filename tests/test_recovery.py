@@ -15,8 +15,9 @@ TASK = {"center": 2.0, "stay": 1, "window": 4, "skip_intro": 0}
         ([1.0, 1.0, 5.0, 5.0], "settled"),  # back at once
         ([5.0, 5.0, 1.0, 1.0], "settled"),  # back at the last possible moment
         ([2.0, 2.0, 5.0, 5.0], "settled"),  # exactly on the line counts
-        ([1.0, 5.0, 1.0, 5.0], "crossed"),  # touches twice, never stays
-        ([5.0, 5.0, 5.0, 1.0], "crossed"),  # back too late to stay
+        ([1.0, 5.0, 1.0, 5.0], "left again"),  # touches twice, never stays
+        ([1.0, 5.0, 5.0, 1.0], "left again"),  # left once, then came back too late
+        ([5.0, 5.0, 5.0, 1.0], "back too late"),
         ([5.0, 4.0, 3.0, 2.1], "never back"),
     ],
 )

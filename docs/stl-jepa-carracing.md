@@ -28,22 +28,22 @@ One recorded step is 0.06 s, because each action is held for 3 simulator steps.
 - A trial starts at an **exit**, the first recorded step outside the center zone after a step inside it. The distance is `abs(e_y)`, and exactly on the line counts as inside.
 - The two context images end at the exit. The score uses the future steps only.
 - Take the worst moment of every stretch that is long enough. The score is the best of these.
-- Each trial ends as **settled**, **crossed** (came back but did not stay) or **never back**.
+- Each trial ends as **settled**, **left again** (came back, then went out), **back too late** (time ran out before it had stayed) or **never back**.
 
-**Check.** From the project root, `PYTHONPATH=src python -m pytest tests` shows 10 passed.
+**Check.** From the project root, `PYTHONPATH=src python -m pytest tests` shows 11 passed.
 
 **Pilot.** Seeds 31000 to 31005, the `collect` settings in `configs/config.yaml` as of this commit, 500 recorded steps, first 20 skipped, and 40 future steps required. With `center: 1.5` and `stay: 5` this gives 56 exits.
 
-| Future steps | Settled | Crossed | Never back |
-| ---: | ---: | ---: | ---: |
-| 8 | 1 | 7 | 48 |
-| 20 | 17 | 5 | 34 |
-| 30 | 24 | 10 | 22 |
-| 40 | 31 | 10 | 15 |
+| Future steps | Settled | Left again | Back too late | Never back |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 1 | 0 | 7 | 48 |
+| 20 | 17 | 2 | 3 | 34 |
+| 30 | 24 | 5 | 5 | 22 |
+| 40 | 31 | 7 | 3 | 15 |
 
 For seed 31000 at step 174, the car is back at step 21 and the 30-step score is 0.42569229.
 
-The study uses `center: 2.0` and `stay: 8` instead. On full laps of the same tracks, without overlapping trials, crossed rises from 15% to 24%. Those are the trials that depend on timing. Both figures come from six tracks, so check them again in task 3. Never use these seeds in the real dataset.
+The study uses `center: 2.0` and `stay: 8` instead. Left again and back too late are the trials that depend on timing. On full laps of the same six tracks, without overlapping trials, their share together rises from 15% to 24%. Check this again in task 3. Never use these seeds in the real dataset.
 
 ## Task 2. Record the drives
 
@@ -65,7 +65,7 @@ Record 2 tracks per run first and replay one before recording the rest.
 
 For evaluation, a piece is one trial, so `window_length` is 32. Skip an exit that falls inside the future of the previous trial. For training the world model, use ordinary windows from everywhere on the track. Split by track with `val_per_run: 7` and `test_per_run: 10`.
 
-**Check.** Print, for training and validation, the number of trials and the share of each outcome. All three should be common, with crossed at 15% or more. Test that no track appears in two splits.
+**Check.** Print, for training and validation, the number of trials and the share of each outcome. Left again and back too late together should be 15% or more, leaving out the normal run, where the car almost always settles. Test that no track appears in two splits.
 
 ## Task 4. Train the ordinary world model
 

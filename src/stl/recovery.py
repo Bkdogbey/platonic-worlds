@@ -23,9 +23,12 @@ def future_distance(offset: torch.Tensor, exit_step: int, task: dict) -> torch.T
 
 
 def outcome(distance: torch.Tensor, task: dict) -> str:
-    """'settled', 'crossed' (reached the center zone but did not stay) or 'never back'."""
+    """'settled', 'left again', 'back too late' (time ran out before it had stayed) or 'never back'."""
     if settle_score(distance[None], task["center"], task["stay"]).item() >= 0:
         return "settled"
-    if (distance <= task["center"]).any():
-        return "crossed"
-    return "never back"
+    inside = distance <= task["center"]
+    if not inside.any():
+        return "never back"
+    if (inside[:-1] & ~inside[1:]).any():
+        return "left again"
+    return "back too late"
