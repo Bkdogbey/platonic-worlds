@@ -69,9 +69,9 @@ task:
 # Recovery study recordings (task 2) -------------------------------------
 # Self-contained: editing `collect` above does not change these recordings.
 collect_recovery:
-  output_root: 'dataset_recovery/pilot' # each run goes to output_root/<run name>; 'dataset_recovery' for the full runs
+  output_root: 'dataset_recovery/full' # each run goes to output_root/<run name>; the 2-track pilot is in 'dataset_recovery/pilot'
   common: # settings shared by all three runs
-    episodes: 2 # pilot; 50 for the full runs
+    episodes: 50 # tracks per run; the pilot used 2
     max_steps: 1200 # recorded steps per track, 72 s
     frame_skip: 3 # simulator steps per recorded step, so one step is 0.06 s
     collection_mode: 'images'
