@@ -103,3 +103,16 @@ collect_recovery:
       safe_exploration: False
       boundary_recovery: False
       babble_prob: 0.02
+
+# Recovery study pieces (task 3) -----------------------------------------
+# Replaces the matching keys of `dataset` for this study; `dataset` itself is unchanged.
+recovery_data:
+  root: 'dataset_recovery/full' # folder of run subfolders, each with data_info.json and episode tars
+  split_file: 'results/stl_recovery/split.json' # written once in task 3; later tasks read it instead of splitting again
+  trials_file: 'results/stl_recovery/trials.json' # train and val trials: run, seed, exit step, outcome
+  counts_file: 'results/stl_recovery/task3_counts.json' # trials, outcomes and windows per split and run
+  val_per_run: 7 # held-out tracks per run for validation
+  test_per_run: 10 # held-out tracks per run for testing, not opened before task 6
+  window_length: 32 # frames per piece: the context frames, then task.window future steps
+  stride: 1 # recorded steps between training-window starts
+  stop_speed: 1.0 # world/s; a training window is left out if the car is below this at every frame
