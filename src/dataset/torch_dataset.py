@@ -66,10 +66,40 @@ def split_episodes(episodes: list[dict], config: dict) -> dict[str, list[dict]]:
     return split
 
 
-def write_split(split: dict[str, list[dict]], path: str) -> None:
-    """Save which seeds went to which split."""
-    with Path(path).open("w") as split_file:
+def write_split(split: dict[str, list[dict]], path: str, exclusive: bool = False) -> None:
+    """Save which seeds went to which split; exclusive refuses to replace an existing file."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    mode = "x" if exclusive else "w"
+    with Path(path).open(mode) as split_file:
         json.dump(split, split_file, indent=2)
+
+
+def read_split(path: str) -> dict[str, list[dict]]:
+    """Load a split saved by write_split."""
+    with Path(path).open() as split_file:
+        split = json.load(split_file)
+    missing = {"train", "val", "test"} - set(split)
+    if missing:
+        raise ValueError(f"Split file {path} is missing {sorted(missing)}")
+    return split
+
+
+def recovery_config(config: dict) -> dict:
+    """The config with `dataset` overlaid by `recovery_data`, for the recovery study."""
+    dataset = {
+        **config["dataset"],
+        **config["recovery_data"],
+        "skip_intro": config["task"]["skip_intro"],
+    }
+    return {**config, "dataset": dataset}
+
+
+def make_recovery_split(config: dict) -> dict[str, list[dict]]:
+    """Split the recovery recordings by track once and save it; later tasks read the file."""
+    cfg = recovery_config(config)
+    split = split_episodes(list_episodes(cfg["dataset"]["root"]), cfg)
+    write_split(split, cfg["dataset"]["split_file"], exclusive=True)
+    return split
 
 
 def skip_png(key: str, data: bytes) -> bytes | None:
