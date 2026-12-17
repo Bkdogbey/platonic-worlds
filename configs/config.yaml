@@ -118,3 +118,15 @@ recovery_data:
   stop_speed: 1.0 # world/s; a training window is left out if the car is below this at every frame
   timing_runs: ['recovery', 'failure'] # runs in the timing check; normal is left out because the car almost always settles
   min_timing_share: 0.15 # task 3 check: left again + back too late, as a share of the trials in timing_runs
+
+# Recovery study world model (task 4) ------------------------------------
+# Top-level settings replaced only for this study; the defaults above and in models.yaml are unchanged.
+world_model:
+  overrides:
+    conv_jepa_horizon: 30 # predict 30 steps, 1.8 s, the length of a trial's future
+    conv_jepa_constraint_weight: 0 # no constraint loss: learn from images and actions only
+    conv_jepa_stl_weight: 0 # no STL loss
+    conv_jepa_checkpoint: 'checkpoints/stl_recovery/world_model.ckpt'
+    conv_jepa_log_name: 'stl_recovery/world_model' # TensorBoard run name under log_dir
+    epochs: 10 # set after timing the first steps; at most 3 hours of training
+  results_file: 'results/stl_recovery/task4_world_model.json' # final validation metrics

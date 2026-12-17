@@ -14,6 +14,7 @@ conv_jepa_stl_weight: 5.0 # weight of the STL robustness loss (0 switches it off
 conv_jepa_violation_weight: 10.0 # extra weight on squared error where the true margin is below 0 (violations are rare)
 conv_jepa_constraint_to_encoder: True # False: head only probes (gradient detached from the encoder)
 conv_jepa_checkpoint: 'checkpoints/conv_jepa.ckpt' # saved after training; scored by the transfer baseline
+conv_jepa_log_name: 'car_racing/conv_jepa' # TensorBoard run name under log_dir
 log_every_n_steps: 10
 
 # Physical constraints -------------------------------------------------

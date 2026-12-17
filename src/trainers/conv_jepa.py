@@ -6,11 +6,17 @@ import torch.nn.functional as F
 from pytorch_lightning.loggers import TensorBoardLogger
 from torchmetrics.classification import BinaryAUROC, BinaryRecall
 
+from dataset.torch_dataset import recovery_config
 from models.conv_jepa import ConvEncoder
 from stl.constraints import constraint_margins, constraint_names
 from stl.specs import SpecSet
 
 PROGRESS_BAR_METRICS = ("jepa", "jepa_last", "copy_last", "jepa_wrong_last", "stl")
+
+
+def world_model_config(config: dict) -> dict:
+    """The recovery-study config with the world_model overrides applied to the top-level settings."""
+    return {**recovery_config(config), **config["world_model"]["overrides"]}
 
 
 class ConvJEPA(pl.LightningModule):
