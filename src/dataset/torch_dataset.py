@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from functools import partial
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 import webdataset as wds
@@ -108,11 +109,16 @@ def skip_png(key: str, data: bytes) -> bytes | None:
 
 
 def create_dataloader(
-    files: list[str], config: dict, train: bool, images: bool = True
+    files: list[str],
+    config: dict,
+    train: bool,
+    images: bool = True,
+    keep_window: Callable[[list[dict]], bool] | None = None,
 ) -> DataLoader:
     """Build a DataLoader of windows; shuffles shards and windows when training.
 
     images=False skips decoding the frames and returns only states, extras, actions.
+    keep_window, if given, drops every window for which it returns False.
     """
     cfg = config["dataset"]
     decoders = ("rgb8",) if images else (skip_png, "rgb8")
@@ -132,7 +138,10 @@ def create_dataloader(
             stride=cfg["stride"],
             skip_intro=cfg["skip_intro"],
         )
-    ).map(make_tensors)
+    )
+    if keep_window is not None:
+        pipeline = pipeline.select(keep_window)
+    pipeline = pipeline.map(make_tensors)
     if train:
         pipeline = pipeline.shuffle(cfg["shuffle_buffer"])
     return DataLoader(

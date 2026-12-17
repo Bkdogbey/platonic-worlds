@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from dataset.pre_process import SPEED, is_moving
 from dataset.torch_dataset import read_split, split_episodes, write_split
 
 RUNS = {"normal": 60000, "recovery": 61000, "failure": 62000}
@@ -41,3 +43,27 @@ def test_a_saved_split_is_read_back_and_never_replaced(tmp_path: Path) -> None:
     assert read_split(path) == split
     with pytest.raises(FileExistsError):
         write_split(split, path, exclusive=True)
+
+
+def make_window(speeds: list[float]) -> list[dict]:
+    frames = []
+    for speed in speeds:
+        state = np.zeros(13)
+        state[SPEED] = speed
+        frames.append({"state.npy": state})
+    return frames
+
+
+@pytest.mark.parametrize(
+    ("speeds", "expected"),
+    [
+        ([0.0, 0.0, 0.0], False),  # stopped the whole time
+        ([0.9, 0.5, 0.99], False),  # crawling, below 1.0 at every frame
+        ([0.0, 0.0, 1.0], True),  # starts moving; exactly 1.0 counts as moving
+        ([20.0, 5.0, 0.0], True),  # comes to a stop inside the window
+    ],
+)
+def test_a_window_is_dropped_only_if_stopped_at_every_frame(
+    speeds: list[float], expected: bool
+) -> None:
+    assert is_moving(make_window(speeds), stop_speed=1.0) is expected
