@@ -128,5 +128,6 @@ world_model:
     conv_jepa_stl_weight: 0 # no STL loss
     conv_jepa_checkpoint: 'checkpoints/stl_recovery/world_model.ckpt'
     conv_jepa_log_name: 'stl_recovery/world_model' # TensorBoard run name under log_dir
+    conv_jepa_select_by: 'val/jepa_last' # keep the epoch with the lowest val prediction error at step 30
     epochs: 10 # set after timing the first steps; at most 3 hours of training
   results_file: 'results/stl_recovery/task4_world_model.json' # final validation metrics

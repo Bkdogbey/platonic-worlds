@@ -3,6 +3,7 @@ import copy
 import pytorch_lightning as pl
 import torch
 import torch.nn.functional as F
+from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.loggers import TensorBoardLogger
 from torchmetrics.classification import BinaryAUROC, BinaryRecall
 
@@ -214,17 +215,31 @@ class ConvJEPA(pl.LightningModule):
 
 
 def train_conv_jepa(config: dict, loaders: dict) -> dict[str, float]:
-    """Train ConvJEPA on the train loader and validate on the val loader; return the last logged metrics."""
+    """Train ConvJEPA on the train loader and validate on the val loader; return the kept model's metrics.
+
+    With conv_jepa_select_by set, the epoch with the lowest value of that val metric is kept,
+    saved and measured again on val; otherwise the last epoch is kept.
+    """
+    select_by = config["conv_jepa_select_by"]
+    callbacks = []
+    if select_by is not None:
+        callbacks.append(ModelCheckpoint(monitor=select_by, mode="min", save_top_k=1))
     trainer = pl.Trainer(
         logger=TensorBoardLogger(config["log_dir"], name=config["conv_jepa_log_name"]),
         accelerator="gpu" if torch.cuda.is_available() else "cpu",
         devices=1,
         max_epochs=config["epochs"],
         log_every_n_steps=config["log_every_n_steps"],
+        callbacks=callbacks,
     )
-    trainer.fit(ConvJEPA(config), loaders["train"], loaders["val"])
+    model = ConvJEPA(config)
+    trainer.fit(model, loaders["train"], loaders["val"])
+    metrics = {name: float(value) for name, value in trainer.callback_metrics.items()}
+    if select_by is not None:
+        best = trainer.validate(model, loaders["val"], ckpt_path="best")[0]
+        metrics = {name: float(value) for name, value in best.items()}
     trainer.save_checkpoint(config["conv_jepa_checkpoint"])
-    return {name: float(value) for name, value in trainer.callback_metrics.items()}
+    return metrics
 
 
 def train_world_model(config: dict) -> dict[str, float]:

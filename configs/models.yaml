@@ -15,6 +15,7 @@ conv_jepa_violation_weight: 10.0 # extra weight on squared error where the true 
 conv_jepa_constraint_to_encoder: True # False: head only probes (gradient detached from the encoder)
 conv_jepa_checkpoint: 'checkpoints/conv_jepa.ckpt' # saved after training; scored by the transfer baseline
 conv_jepa_log_name: 'car_racing/conv_jepa' # TensorBoard run name under log_dir
+conv_jepa_select_by: null # val metric whose lowest epoch is kept; null keeps the last epoch
 log_every_n_steps: 10
 
 # Physical constraints -------------------------------------------------
