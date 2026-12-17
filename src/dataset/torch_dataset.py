@@ -15,6 +15,7 @@ import torch
 
 from dataset.pre_process import (
     build_preprocessor,
+    is_moving,
     sliding_windows,
     window_to_state_tensors,
     window_to_tensors,
@@ -95,6 +96,26 @@ def recovery_config(config: dict) -> dict:
     return {**config, "dataset": dataset}
 
 
+def recovery_loaders(config: dict) -> dict[str, DataLoader]:
+    """Train and val loaders on the saved recovery split, without stopped-car windows.
+
+    Val windows are shuffled with a fixed seed, so a batch mixes windows from far apart.
+    The test split is not loaded.
+    """
+    cfg = recovery_config(config)
+    settings = cfg["dataset"]
+    split = read_split(settings["split_file"])
+    keep = partial(is_moving, stop_speed=settings["stop_speed"])
+    train_files = [episode["path"] for episode in split["train"]]
+    val_files = [episode["path"] for episode in split["val"]]
+    return {
+        "train": create_dataloader(train_files, cfg, True, keep_window=keep),
+        "val": create_dataloader(
+            val_files, cfg, False, keep_window=keep, shuffle_seed=cfg["random_state"]
+        ),
+    }
+
+
 def make_recovery_split(config: dict) -> dict[str, list[dict]]:
     """Split the recovery recordings by track once and save it; later tasks read the file."""
     cfg = recovery_config(config)
@@ -114,11 +135,13 @@ def create_dataloader(
     train: bool,
     images: bool = True,
     keep_window: Callable[[list[dict]], bool] | None = None,
+    shuffle_seed: int | None = None,
 ) -> DataLoader:
     """Build a DataLoader of windows; shuffles shards and windows when training.
 
     images=False skips decoding the frames and returns only states, extras, actions.
     keep_window, if given, drops every window for which it returns False.
+    shuffle_seed, if given for a non-training loader, shuffles its windows in the same order every run.
     """
     cfg = config["dataset"]
     decoders = ("rgb8",) if images else (skip_png, "rgb8")
@@ -144,6 +167,8 @@ def create_dataloader(
     pipeline = pipeline.map(make_tensors)
     if train:
         pipeline = pipeline.shuffle(cfg["shuffle_buffer"])
+    elif shuffle_seed is not None:
+        pipeline = pipeline.shuffle(cfg["shuffle_buffer"], seed=shuffle_seed)
     return DataLoader(
         pipeline, batch_size=cfg["batch_size"], num_workers=cfg["num_workers"]
     )
