@@ -17,6 +17,15 @@ def find_exits(offset: torch.Tensor, task: dict) -> list[int]:
     return [step for step in exits if first <= step <= last]
 
 
+def select_trials(exits: list[int], task: dict) -> list[int]:
+    """Keep exits in order, skipping any that falls inside the future of the last kept trial."""
+    trials = []
+    for step in exits:
+        if not trials or step > trials[-1] + task["window"]:
+            trials.append(step)
+    return trials
+
+
 def future_distance(offset: torch.Tensor, exit_step: int, task: dict) -> torch.Tensor:
     """Distance from the center over the future steps only, without the exit step itself."""
     return offset[exit_step + 1 : exit_step + 1 + task["window"]].abs()
