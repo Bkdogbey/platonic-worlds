@@ -4,6 +4,8 @@ import torch
 
 from stl.score import settle_score
 
+OUTCOMES = ("settled", "left again", "back too late", "never back")
+
 
 def find_exits(offset: torch.Tensor, task: dict) -> list[int]:
     """Steps where the car has just left the center zone and the full future was recorded.
