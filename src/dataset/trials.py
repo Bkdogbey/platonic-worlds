@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 from collections import Counter
+from functools import partial
 
 import torch
 import webdataset as wds
 
-from dataset.torch_dataset import skip_png
+from dataset.pre_process import is_moving
+from dataset.torch_dataset import create_dataloader, read_split, recovery_config, skip_png
 from env.road_geometry import STATE_NAMES
-from stl.recovery import OUTCOMES, find_exits, future_distance, outcome, select_trials
+from stl.recovery import (
+    OUTCOMES,
+    TIMING_OUTCOMES,
+    find_exits,
+    future_distance,
+    outcome,
+    select_trials,
+)
+from utils import save_results
 
 OFFSET = STATE_NAMES.index("e_y")
 
@@ -57,3 +67,59 @@ def count_outcomes(trials: list[dict]) -> dict[str, dict]:
             "share": {name: found[name] / total for name in OUTCOMES},
         }
     return counts
+
+
+def timing_share(trials: list[dict], runs: list[str]) -> float:
+    """Share of the trials in the given runs that ended left again or back too late."""
+    chosen = [trial for trial in trials if trial["run"] in runs]
+    timed = [trial for trial in chosen if trial["outcome"] in TIMING_OUTCOMES]
+    return len(timed) / len(chosen)
+
+
+def count_windows(episodes: list[dict], config: dict) -> dict[str, dict]:
+    """Per run: world-model windows before and after leaving out the stopped-car ones."""
+    keep = partial(is_moving, stop_speed=config["dataset"]["stop_speed"])
+    counts = {}
+    for run in sorted({episode["run"] for episode in episodes}):
+        files = [episode["path"] for episode in episodes if episode["run"] == run]
+        windows = 0
+        for batch in create_dataloader(files, config, False, images=False):
+            windows += len(batch["states"])
+        kept = 0
+        for batch in create_dataloader(files, config, False, images=False, keep_window=keep):
+            kept += len(batch["states"])
+        counts[run] = {"windows": windows, "kept": kept, "dropped": windows - kept}
+    return counts
+
+
+def cut_recovery_data(config: dict) -> dict[str, dict]:
+    """Task 3 on the saved split: trials, outcomes and windows for train and val, saved to results."""
+    cfg = recovery_config(config)
+    settings = cfg["dataset"]
+    split = read_split(settings["split_file"])
+    summary = {}
+    for name in ("train", "val"):
+        trials = list_trials(split[name], config["task"])
+        save_results(settings["trials_file"], name, trials)
+        summary[name] = {
+            "outcomes": count_outcomes(trials),
+            "timing_share": timing_share(trials, settings["timing_runs"]),
+            "windows": count_windows(split[name], cfg),
+        }
+    save_results(settings["counts_file"], "task3", summary)
+    return summary
+
+
+def format_counts(summary: dict[str, dict], min_timing_share: float) -> str:
+    """A plain-text table of trials, outcomes and windows per split and run."""
+    lines = []
+    for name, part in summary.items():
+        lines.append(f"{name}: {'run':<9} {'trials':>6} " + " ".join(f"{o:>14}" for o in OUTCOMES) + "   windows kept/dropped")
+        for run, found in part["outcomes"].items():
+            cells = " ".join(f"{found['count'][o]:>5} ({found['share'][o]:>5.1%})" for o in OUTCOMES)
+            windows = part["windows"][run]
+            lines.append(f"{'':<7}{run:<9} {found['trials']:>6} {cells}   {windows['kept']}/{windows['dropped']}")
+        share = part["timing_share"]
+        verdict = "pass" if share >= min_timing_share else "FAIL"
+        lines.append(f"{'':<7}left again + back too late in timing runs: {share:.1%} ({verdict}, needs {min_timing_share:.0%})")
+    return "\n".join(lines)

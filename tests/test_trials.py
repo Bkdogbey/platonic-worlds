@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from dataset.trials import count_outcomes, find_trials
+from dataset.trials import count_outcomes, find_trials, timing_share
 
 TASK = {"center": 2.0, "stay": 1, "window": 4, "skip_intro": 0}
 
@@ -36,3 +36,15 @@ def test_counts_and_shares_per_run() -> None:
     }
     assert counts["failure"]["share"]["never back"] == pytest.approx(0.5)
     assert counts["normal"]["share"]["settled"] == pytest.approx(1.0)
+
+
+def test_timing_share_leaves_out_runs_not_listed() -> None:
+    trials = [
+        {"run": "failure", "outcome": "left again"},
+        {"run": "failure", "outcome": "never back"},
+        {"run": "recovery", "outcome": "back too late"},
+        {"run": "recovery", "outcome": "settled"},
+        {"run": "normal", "outcome": "settled"},  # not counted
+        {"run": "normal", "outcome": "settled"},  # not counted
+    ]
+    assert timing_share(trials, ["recovery", "failure"]) == pytest.approx(0.5)

@@ -1,7 +1,8 @@
 from pathlib import Path
 from types import SimpleNamespace
 
-from dataset.torch_dataset import get_car_racing_dataloaders
+from dataset.torch_dataset import get_car_racing_dataloaders, make_recovery_split
+from dataset.trials import cut_recovery_data, format_counts
 from env.collect import collect_dataset, recovery_run_args
 from env.preview_episode import load_episode, play_episode
 from trainers.conv_jepa import train_conv_jepa
@@ -22,10 +23,21 @@ with skip_run("skip", "collect_env_data") as check, check():
     collect_dataset(SimpleNamespace(**config["collect"]))
 
 
-with skip_run("run", "collect_recovery_data") as check, check():
+with skip_run("skip", "collect_recovery_data") as check, check():
     # Three runs for the recovery study; settings in `collect_recovery`
     for run in config["collect_recovery"]["runs"]:
         collect_dataset(recovery_run_args(config, run))
+
+
+with skip_run("skip", "make_recovery_split") as check, check():
+    # Run once: writes recovery_data.split_file and refuses to replace it
+    make_recovery_split(config)
+
+
+with skip_run("run", "cut_recovery_data") as check, check():
+    # Task 3 on the saved split: trials and outcomes per run, saved to results/stl_recovery
+    summary = cut_recovery_data(config)
+    print(format_counts(summary, config["recovery_data"]["min_timing_share"]))
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():

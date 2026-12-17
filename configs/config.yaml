@@ -116,3 +116,5 @@ recovery_data:
   window_length: 32 # frames per piece: the context frames, then task.window future steps
   stride: 1 # recorded steps between training-window starts
   stop_speed: 1.0 # world/s; a training window is left out if the car is below this at every frame
+  timing_runs: ['recovery', 'failure'] # runs in the timing check; normal is left out because the car almost always settles
+  min_timing_share: 0.15 # task 3 check: left again + back too late, as a share of the trials in timing_runs

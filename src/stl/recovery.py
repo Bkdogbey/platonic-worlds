@@ -5,6 +5,7 @@ import torch
 from stl.score import settle_score
 
 OUTCOMES = ("settled", "left again", "back too late", "never back")
+TIMING_OUTCOMES = ("left again", "back too late")  # the outcomes that depend on timing
 
 
 def find_exits(offset: torch.Tensor, task: dict) -> list[int]:
