@@ -5,7 +5,7 @@ from dataset.torch_dataset import get_car_racing_dataloaders, make_recovery_spli
 from dataset.trials import cut_recovery_data, format_counts
 from env.collect import collect_dataset, recovery_run_args
 from env.preview_episode import load_episode, play_episode
-from trainers.conv_jepa import train_conv_jepa
+from trainers.conv_jepa import train_conv_jepa, train_world_model
 from trainers.dynamics_trainer import format_results, run_dynamics_experiment, train_final_dynamics
 from trainers.encoder_trainer import run_encoder_training
 from trainers.invariance_eval import run_invariance_experiment
@@ -34,10 +34,15 @@ with skip_run("skip", "make_recovery_split") as check, check():
     make_recovery_split(config)
 
 
-with skip_run("run", "cut_recovery_data") as check, check():
+with skip_run("skip", "cut_recovery_data") as check, check():
     # Task 3 on the saved split: trials and outcomes per run, saved to results/stl_recovery
     summary = cut_recovery_data(config)
     print(format_counts(summary, config["recovery_data"]["min_timing_share"]))
+
+
+with skip_run("run", "train_world_model") as check, check():
+    # Task 4: images and actions only, on the saved recovery split; val metrics go to world_model.results_file
+    train_world_model(config)
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():
