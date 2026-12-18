@@ -43,7 +43,11 @@ def embed_windows(
 
 
 def fit_readout(config: dict, z: torch.Tensor, e_y: torch.Tensor, device: torch.device) -> Readout:
-    """Train the readout on embeddings z to predict e_y capped at readout.target_clip, for a fixed number of epochs."""
+    """Train the readout on embeddings z to predict e_y capped at readout.target_clip, for a fixed number of epochs.
+
+    Each mini-batch gets fresh noise of std readout.input_noise, then the layer norm again, so the
+    readout does not depend on directions that a small error in an imagined embedding would change.
+    """
     cfg = config["readout"]
     e_y = e_y.clamp(-cfg["target_clip"], cfg["target_clip"])
     torch.manual_seed(config["random_state"])
@@ -52,7 +56,8 @@ def fit_readout(config: dict, z: torch.Tensor, e_y: torch.Tensor, device: torch.
     z, e_y = z.to(device), e_y.to(device)
     for _ in range(cfg["epochs"]):
         for index in torch.randperm(len(z), device=device).split(cfg["batch_size"]):
-            loss = F.mse_loss(readout(z[index]), e_y[index])
+            noisy = F.layer_norm(z[index] + cfg["input_noise"] * torch.randn_like(z[index]), (z.shape[1],))
+            loss = F.mse_loss(readout(noisy), e_y[index])
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()

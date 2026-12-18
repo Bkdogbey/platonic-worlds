@@ -143,6 +143,7 @@ readout:
   epochs: 200 # fixed; val is not used to choose an epoch
   target_clip: 6.67 # train targets capped at the road half-width, so unreadable far-off-road frames can't dominate the fit
   batch_size: 512 # embeddings per step; they are computed once and kept in memory
+  input_noise: 0.3 # std of fresh noise added to train embeddings, so the readout still reads imagined ones; fixed, not tuned on val
   checkpoint: 'checkpoints/stl_recovery/readout.pt'
   results_file: 'results/stl_recovery/task5_readout.json' # train and val errors next to the mean guess
 
