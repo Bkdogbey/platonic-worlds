@@ -133,3 +133,14 @@ world_model:
     conv_jepa_cosine_lr: True # decay the learning rate to 0 over the epochs
     epochs: 20 # about 2.7 min each on the RTX 3090; at most 3 hours of training in all
   results_file: 'results/stl_recovery/task4_world_model.json' # final validation metrics
+
+# Recovery study readout (task 5) ----------------------------------------
+# Reads e_y from the frozen task 4 teacher's embedding of real frames; the
+# imagined future in task 6 was trained to match that embedding.
+readout:
+  hidden: 128 # hidden units of the small network
+  lr: 0.001
+  epochs: 30 # fixed; val is not used to choose an epoch
+  batch_size: 512 # embeddings per step; they are computed once and kept in memory
+  checkpoint: 'checkpoints/stl_recovery/readout.pt'
+  results_file: 'results/stl_recovery/task5_readout.json' # train and val errors next to the mean guess
