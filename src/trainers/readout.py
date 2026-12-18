@@ -99,7 +99,8 @@ def train_readout(config: dict) -> dict:
     cfg = config["readout"]
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = load_world_model(config).to(device)
-    loaders = recovery_loaders(frame_stack_config(config))
+    # Unshuffled train order, so the seeded mini-batches in fit_readout repeat every run
+    loaders = recovery_loaders(frame_stack_config(config), shuffle_train=False)
     data = {name: embed_windows(model, loader, device) for name, loader in loaders.items()}
     readout = fit_readout(config, *data["train"], device)
     train_mean = data["train"][1].mean().item()

@@ -96,10 +96,11 @@ def recovery_config(config: dict) -> dict:
     return {**config, "dataset": dataset}
 
 
-def recovery_loaders(config: dict) -> dict[str, DataLoader]:
+def recovery_loaders(config: dict, shuffle_train: bool = True) -> dict[str, DataLoader]:
     """Train and val loaders on the saved recovery split, without stopped-car windows.
 
     Val windows are shuffled with a fixed seed, so a batch mixes windows from far apart.
+    shuffle_train False reads the train tracks in split-file order, the same order every run.
     The test split is not loaded.
     """
     cfg = recovery_config(config)
@@ -109,7 +110,7 @@ def recovery_loaders(config: dict) -> dict[str, DataLoader]:
     train_files = [episode["path"] for episode in split["train"]]
     val_files = [episode["path"] for episode in split["val"]]
     return {
-        "train": create_dataloader(train_files, cfg, True, keep_window=keep),
+        "train": create_dataloader(train_files, cfg, shuffle_train, keep_window=keep),
         "val": create_dataloader(
             val_files, cfg, False, keep_window=keep, shuffle_seed=cfg["random_state"]
         ),
