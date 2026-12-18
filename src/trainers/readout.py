@@ -66,13 +66,23 @@ def errors(predicted: torch.Tensor, e_y: torch.Tensor) -> dict[str, float]:
 
 
 def evaluate_readout(
-    readout: Readout, z: torch.Tensor, e_y: torch.Tensor, train_mean: float, device: torch.device
+    readout: Readout,
+    z: torch.Tensor,
+    e_y: torch.Tensor,
+    train_mean: float,
+    center: float,
+    device: torch.device,
 ) -> dict:
-    """Errors of the readout and of always guessing the train mean, on all stacks and on those inside the road."""
+    """Errors of the readout and of always guessing the train mean, on all stacks and on those inside the road.
+
+    Off the road the target was capped in training, so there it reports how often the readout
+    still puts the car outside the center zone, which is all the score needs from those frames.
+    """
     with torch.no_grad():
         predicted = readout(z.to(device)).cpu()
     guess = torch.full_like(e_y, train_mean)
     in_road = e_y.abs() <= TRACK_WIDTH
+    outside = predicted[~in_road].abs() > center
     return {
         "stacks": len(e_y),
         "in_road_share": in_road.float().mean().item(),
@@ -80,6 +90,7 @@ def evaluate_readout(
         "mean_guess": errors(guess, e_y),
         "readout_in_road": errors(predicted[in_road], e_y[in_road]),
         "mean_guess_in_road": errors(guess[in_road], e_y[in_road]),
+        "off_road_outside_center": outside.float().mean().item(),
     }
 
 
@@ -92,7 +103,10 @@ def train_readout(config: dict) -> dict:
     data = {name: embed_windows(model, loader, device) for name, loader in loaders.items()}
     readout = fit_readout(config, *data["train"], device)
     train_mean = data["train"][1].mean().item()
-    results = {name: evaluate_readout(readout, z, e_y, train_mean, device) for name, (z, e_y) in data.items()}
+    center = config["task"]["center"]
+    results = {
+        name: evaluate_readout(readout, z, e_y, train_mean, center, device) for name, (z, e_y) in data.items()
+    }
     Path(cfg["checkpoint"]).parent.mkdir(parents=True, exist_ok=True)
     torch.save(readout.state_dict(), cfg["checkpoint"])
     save_results(cfg["results_file"], "task5", results)
