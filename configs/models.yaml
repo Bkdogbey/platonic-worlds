@@ -7,6 +7,7 @@ conv_jepa_act_embed: 32 # size of the action embedding
 conv_jepa_lr: 3.0e-4
 conv_jepa_weight_decay: 1.0e-4
 conv_jepa_ema: 0.99 # EMA decay of the target encoder
+conv_jepa_cosine_lr: False # True: the learning rate decays from conv_jepa_lr to 0 over the epochs (cosine)
 conv_jepa_reg: 1.0 # weight of the variance hinge (anti-collapse)
 conv_jepa_constraint_weight: 1.0 # weight of the constraint regression loss
 conv_jepa_constraint_hidden: 128 # hidden size of the constraint head

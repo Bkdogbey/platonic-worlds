@@ -48,6 +48,7 @@ class ConvJEPA(pl.LightningModule):
         self.ema = config["conv_jepa_ema"]
         self.reg_coeff = config["conv_jepa_reg"]
         self.lr = config["conv_jepa_lr"]
+        self.cosine_lr = config["conv_jepa_cosine_lr"]
         self.weight_decay = config["conv_jepa_weight_decay"]
         self.constraint_weight = config["conv_jepa_constraint_weight"]
         self.constraint_to_encoder = config["conv_jepa_constraint_to_encoder"]
@@ -211,7 +212,12 @@ class ConvJEPA(pl.LightningModule):
             + list(self.pred.parameters())
             + list(self.constraint_head.parameters())
         )
-        return torch.optim.AdamW(params, lr=self.lr, weight_decay=self.weight_decay)
+        optimizer = torch.optim.AdamW(params, lr=self.lr, weight_decay=self.weight_decay)
+        if not self.cosine_lr:
+            return optimizer
+        # Stepped once per epoch: the rate falls from conv_jepa_lr to 0 by the last epoch
+        schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=self.trainer.max_epochs)
+        return {"optimizer": optimizer, "lr_scheduler": schedule}
 
 
 def train_conv_jepa(config: dict, loaders: dict) -> dict[str, float]:

@@ -129,5 +129,7 @@ world_model:
     conv_jepa_checkpoint: 'checkpoints/stl_recovery/world_model.ckpt'
     conv_jepa_log_name: 'stl_recovery/world_model' # TensorBoard run name under log_dir
     conv_jepa_select_by: 'val/jepa_last' # keep the epoch with the lowest val prediction error at step 30
-    epochs: 10 # set after timing the first steps; at most 3 hours of training
+    conv_jepa_ema: 0.996 # slower teacher than the default 0.99, so the targets move less between epochs
+    conv_jepa_cosine_lr: True # decay the learning rate to 0 over the epochs
+    epochs: 20 # about 2.7 min each on the RTX 3090; at most 3 hours of training in all
   results_file: 'results/stl_recovery/task4_world_model.json' # final validation metrics
