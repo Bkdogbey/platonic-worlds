@@ -43,8 +43,9 @@ def embed_windows(
 
 
 def fit_readout(config: dict, z: torch.Tensor, e_y: torch.Tensor, device: torch.device) -> Readout:
-    """Train the readout on embeddings z to predict e_y, for a fixed number of epochs."""
+    """Train the readout on embeddings z to predict e_y capped at readout.target_clip, for a fixed number of epochs."""
     cfg = config["readout"]
+    e_y = e_y.clamp(-cfg["target_clip"], cfg["target_clip"])
     torch.manual_seed(config["random_state"])
     readout = Readout(z.shape[1], cfg["hidden"]).to(device)
     optimizer = torch.optim.Adam(readout.parameters(), lr=cfg["lr"])

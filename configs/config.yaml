@@ -140,7 +140,8 @@ world_model:
 readout:
   hidden: 128 # hidden units of the small network
   lr: 0.001
-  epochs: 30 # fixed; val is not used to choose an epoch
+  epochs: 200 # fixed; val is not used to choose an epoch
+  target_clip: 6.67 # train targets capped at the road half-width, so unreadable far-off-road frames can't dominate the fit
   batch_size: 512 # embeddings per step; they are computed once and kept in memory
   checkpoint: 'checkpoints/stl_recovery/readout.pt'
   results_file: 'results/stl_recovery/task5_readout.json' # train and val errors next to the mean guess
