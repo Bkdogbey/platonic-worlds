@@ -1,8 +1,10 @@
 import torch
 import torch.nn.functional as F
+from gymnasium.envs.box2d.car_racing import TRACK_WIDTH
 from torch.utils.data import DataLoader
 
 from dataset.trials import OFFSET
+from models.readout import Readout
 from trainers.conv_jepa import ConvJEPA, world_model_config
 
 
@@ -34,3 +36,43 @@ def embed_windows(
             embeddings.append(z.cpu())
             offsets.append(batch["states"][:, -1, OFFSET])
     return torch.cat(embeddings), torch.cat(offsets)
+
+
+def fit_readout(config: dict, z: torch.Tensor, e_y: torch.Tensor, device: torch.device) -> Readout:
+    """Train the readout on embeddings z to predict e_y, for a fixed number of epochs."""
+    cfg = config["readout"]
+    torch.manual_seed(config["random_state"])
+    readout = Readout(z.shape[1], cfg["hidden"]).to(device)
+    optimizer = torch.optim.Adam(readout.parameters(), lr=cfg["lr"])
+    z, e_y = z.to(device), e_y.to(device)
+    for _ in range(cfg["epochs"]):
+        for index in torch.randperm(len(z), device=device).split(cfg["batch_size"]):
+            loss = F.mse_loss(readout(z[index]), e_y[index])
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+    return readout.eval()
+
+
+def errors(predicted: torch.Tensor, e_y: torch.Tensor) -> dict[str, float]:
+    """Average and root-mean-square distance error."""
+    gap = predicted - e_y
+    return {"mean_abs": gap.abs().mean().item(), "rms": gap.pow(2).mean().sqrt().item()}
+
+
+def evaluate_readout(
+    readout: Readout, z: torch.Tensor, e_y: torch.Tensor, train_mean: float, device: torch.device
+) -> dict:
+    """Errors of the readout and of always guessing the train mean, on all stacks and on those inside the road."""
+    with torch.no_grad():
+        predicted = readout(z.to(device)).cpu()
+    guess = torch.full_like(e_y, train_mean)
+    in_road = e_y.abs() <= TRACK_WIDTH
+    return {
+        "stacks": len(e_y),
+        "in_road_share": in_road.float().mean().item(),
+        "readout": errors(predicted, e_y),
+        "mean_guess": errors(guess, e_y),
+        "readout_in_road": errors(predicted[in_road], e_y[in_road]),
+        "mean_guess_in_road": errors(guess[in_road], e_y[in_road]),
+    }
