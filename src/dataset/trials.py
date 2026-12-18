@@ -8,7 +8,7 @@ from functools import partial
 import torch
 import webdataset as wds
 
-from dataset.pre_process import is_moving
+from dataset.pre_process import build_preprocessor, is_moving, window_to_tensors
 from dataset.torch_dataset import create_dataloader, read_split, recovery_config, skip_png
 from env.road_geometry import STATE_NAMES
 from stl.recovery import (
@@ -24,12 +24,19 @@ from utils import save_results
 OFFSET = STATE_NAMES.index("e_y")
 
 
-def load_offsets(path: str) -> torch.Tensor:
-    """Signed distance from the road center at every recorded step of one track; images are not decoded."""
-    samples = list(wds.WebDataset(path, shardshuffle=False).decode(skip_png, "rgb8"))
+def read_track(path: str, images: bool) -> list[dict]:
+    """Every recorded step of one track, in order; images False leaves the frames undecoded."""
+    decoders = ("rgb8",) if images else (skip_png, "rgb8")
+    samples = list(wds.WebDataset(path, shardshuffle=False).decode(*decoders))
     steps = [int(sample["__key__"]) for sample in samples]
     if steps != list(range(len(samples))):
         raise ValueError(f"{path}: recorded steps are not 0, 1, 2, ... in order")
+    return samples
+
+
+def load_offsets(path: str) -> torch.Tensor:
+    """Signed distance from the road center at every recorded step of one track; images are not decoded."""
+    samples = read_track(path, images=False)
     offsets = torch.tensor([float(sample["state.npy"][OFFSET]) for sample in samples])
     if torch.isnan(offsets).any():
         raise ValueError(f"{path}: e_y has missing values")
@@ -53,6 +60,24 @@ def list_trials(episodes: list[dict], task: dict) -> list[dict]:
             source = {key: episode[key] for key in ("run", "seed", "path")}
             trials.append({**source, **trial})
     return trials
+
+
+def load_trial_windows(trials: list[dict], config: dict) -> dict[str, torch.Tensor]:
+    """Each trial's piece, stacked in trial order: the context frames ending at the exit, then the future.
+
+    config is the recovery config; its window_length must be the context frames plus task.window.
+    """
+    context, length = config["conv_jepa_frames"], config["dataset"]["window_length"]
+    if length != context + config["task"]["window"]:
+        raise ValueError(f"window_length {length} is not {context} context frames + task.window")
+    preprocessor = build_preprocessor(config)
+    pieces, samples, loaded = [], [], None
+    for trial in trials:
+        if trial["path"] != loaded:  # trials are grouped by track, so each track is decoded once
+            samples, loaded = read_track(trial["path"], images=True), trial["path"]
+        start = trial["exit_step"] - (context - 1)
+        pieces.append(window_to_tensors(samples[start : start + length], preprocessor))
+    return {key: torch.stack([piece[key] for piece in pieces]) for key in pieces[0]}
 
 
 def count_outcomes(trials: list[dict]) -> dict[str, dict]:
