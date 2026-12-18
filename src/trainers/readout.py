@@ -112,3 +112,10 @@ def train_readout(config: dict) -> dict:
     torch.save(readout.state_dict(), cfg["checkpoint"])
     save_results(cfg["results_file"], "task5", results)
     return results
+
+
+def load_readout(config: dict, dim: int) -> Readout:
+    """The task 5 readout with its saved weights, frozen."""
+    readout = Readout(dim, config["readout"]["hidden"])
+    readout.load_state_dict(torch.load(config["readout"]["checkpoint"], map_location="cpu"))
+    return readout.eval().requires_grad_(False)
