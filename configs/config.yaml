@@ -145,3 +145,13 @@ readout:
   batch_size: 512 # embeddings per step; they are computed once and kept in memory
   checkpoint: 'checkpoints/stl_recovery/readout.pt'
   results_file: 'results/stl_recovery/task5_readout.json' # train and val errors next to the mean guess
+
+# Recovery study comparison (task 6) -------------------------------------
+# Scores A (true positions), B (readout on real future frames) and C (readout on the
+# imagined future) for every trial; distance errors use readout.target_clip as the cap.
+compare:
+  split: 'val' # 'test' only once, after the val results are reviewed
+  accurate_share: 0.5 # "how often" counts wrong verdicts among this share of trials with the smallest C error
+  deciding_ratio: 2.0 # C is wrong "mainly at the deciding step" if its error there is at least this times its average
+  trials_file: 'results/stl_recovery/task6_trials.json' # per trial: scores, verdicts and errors, one section per split
+  results_file: 'results/stl_recovery/task6_summary.json' # how often and why, one section per split
