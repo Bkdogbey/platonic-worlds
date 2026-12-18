@@ -1,0 +1,37 @@
+{
+ "val": {
+  "accurate": {
+   "trials": 86,
+   "c_wrong": 32,
+   "missed_failures": 7,
+   "false_alarms": 25,
+   "sees_badly": 7,
+   "imagines_badly": 25,
+   "imagines_badly_at_deciding": 2,
+   "b_wrong": 45,
+   "c_wrong_by_outcome": {
+    "settled": 25,
+    "left again": 2,
+    "never back": 3,
+    "back too late": 2
+   }
+  },
+  "accurate_max_error_c": 2.275132417678833,
+  "all": {
+   "trials": 172,
+   "c_wrong": 72,
+   "missed_failures": 14,
+   "false_alarms": 58,
+   "sees_badly": 9,
+   "imagines_badly": 63,
+   "imagines_badly_at_deciding": 2,
+   "b_wrong": 55,
+   "c_wrong_by_outcome": {
+    "settled": 58,
+    "left again": 4,
+    "never back": 7,
+    "back too late": 3
+   }
+  }
+ }
+}
