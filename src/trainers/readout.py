@@ -1,11 +1,15 @@
+from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 from gymnasium.envs.box2d.car_racing import TRACK_WIDTH
 from torch.utils.data import DataLoader
 
+from dataset.torch_dataset import recovery_loaders
 from dataset.trials import OFFSET
 from models.readout import Readout
 from trainers.conv_jepa import ConvJEPA, world_model_config
+from utils import save_results
 
 
 def frame_stack_config(config: dict) -> dict:
@@ -76,3 +80,19 @@ def evaluate_readout(
         "readout_in_road": errors(predicted[in_road], e_y[in_road]),
         "mean_guess_in_road": errors(guess[in_road], e_y[in_road]),
     }
+
+
+def train_readout(config: dict) -> dict:
+    """Task 5: fit the readout on frozen teacher embeddings of the train split and save its train and val errors."""
+    cfg = config["readout"]
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = load_world_model(config).to(device)
+    loaders = recovery_loaders(frame_stack_config(config))
+    data = {name: embed_windows(model, loader, device) for name, loader in loaders.items()}
+    readout = fit_readout(config, *data["train"], device)
+    train_mean = data["train"][1].mean().item()
+    results = {name: evaluate_readout(readout, z, e_y, train_mean, device) for name, (z, e_y) in data.items()}
+    Path(cfg["checkpoint"]).parent.mkdir(parents=True, exist_ok=True)
+    torch.save(readout.state_dict(), cfg["checkpoint"])
+    save_results(cfg["results_file"], "task5", results)
+    return results

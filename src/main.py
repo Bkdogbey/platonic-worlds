@@ -10,6 +10,7 @@ from trainers.dynamics_trainer import format_results, run_dynamics_experiment, t
 from trainers.encoder_trainer import run_encoder_training
 from trainers.invariance_eval import run_invariance_experiment
 from trainers.joint_trainer import run_joint_experiment
+from trainers.readout import train_readout
 from trainers.transfer_eval import format_adaptation, format_transfer, run_adaptation_experiment, run_transfer_experiment
 from utils import load_config, skip_run
 
@@ -40,9 +41,13 @@ with skip_run("skip", "cut_recovery_data") as check, check():
     print(format_counts(summary, config["recovery_data"]["min_timing_share"]))
 
 
-with skip_run("run", "train_world_model") as check, check():
+with skip_run("skip", "train_world_model") as check, check():
     # Task 4: images and actions only, on the saved recovery split; val metrics go to world_model.results_file
     train_world_model(config)
+
+with skip_run("run", "fit_readout") as check, check():
+    # Task 5: e_y from the frozen task 4 teacher's embedding of real frames; errors go to readout.results_file
+    train_readout(config)
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():
