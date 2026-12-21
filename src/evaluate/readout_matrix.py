@@ -23,20 +23,29 @@ CELL_METRICS = ("robustness_mae", "balanced_accuracy", "predicted_settled", "mis
 CHANGE_METRICS = ("robustness_mae", "balanced_accuracy")
 
 
+def map_chunks(
+    trials: list[dict], config: dict, names: tuple[str, ...], embed: Callable[[dict], tuple]
+) -> dict[str, torch.Tensor]:
+    """Apply embed to the windows of readout_matrix.chunk_trials trials at a time; name its outputs, join them on the CPU.
+
+    config is the recovery config; embed must return exactly one tensor per name.
+    """
+    parts = {name: [] for name in names}
+    size = config["readout_matrix"]["chunk_trials"]
+    for start in range(0, len(trials), size):
+        outputs = embed(load_trial_windows(trials[start : start + size], config))
+        if len(outputs) != len(names):
+            raise ValueError(f"embed returned {len(outputs)} tensors for names {names}")
+        for name, value in zip(names, outputs):
+            parts[name].append(value.cpu())
+    return {name: torch.cat(values) for name, values in parts.items()}
+
+
 def embed_split(
     model: ConvJEPA, trials: list[dict], config: dict, device: torch.device
 ) -> dict[str, torch.Tensor]:
-    """Recorded and imagined embeddings [trials, horizon, dim] and true e_y [trials, horizon], on the CPU.
-
-    config is the recovery config; trials are decoded readout_matrix.chunk_trials at a time.
-    """
-    parts = {"recorded": [], "imagined": [], "offset": []}
-    size = config["readout_matrix"]["chunk_trials"]
-    for start in range(0, len(trials), size):
-        windows = load_trial_windows(trials[start : start + size], config)
-        for name, value in zip(parts, embed_trials(model, windows, device)):
-            parts[name].append(value.cpu())
-    return {name: torch.cat(values) for name, values in parts.items()}
+    """Recorded and imagined embeddings [trials, horizon, dim] and true e_y [trials, horizon], on the CPU."""
+    return map_chunks(trials, config, ("recorded", "imagined", "offset"), lambda windows: embed_trials(model, windows, device))
 
 
 def rollout_ignores_future(model: ConvJEPA, windows: dict[str, torch.Tensor], device: torch.device) -> bool:
@@ -48,8 +57,8 @@ def rollout_ignores_future(model: ConvJEPA, windows: dict[str, torch.Tensor], de
     return torch.equal(imagined, imagined_blanked)
 
 
-def weights_digest(model: ConvJEPA) -> str:
-    """SHA-256 over every parameter and buffer, to show that the frozen model did not change."""
+def weights_digest(model: torch.nn.Module) -> str:
+    """SHA-256 over every parameter and buffer, to show that a frozen module did not change."""
     digest = hashlib.sha256()
     for name, value in model.state_dict().items():
         digest.update(name.encode())
@@ -249,16 +258,30 @@ def track_resamples(trials: list[dict], resamples: int, seed: int) -> list[torch
     return samples
 
 
-def paired_interval(statistic: Callable[[torch.Tensor], float], trials: int, samples: list[torch.Tensor], level: float) -> dict:
-    """statistic on all trials, and its percentile interval over the same track resamples for every method."""
+def paired_interval(
+    statistic: Callable[[torch.Tensor], float], trials: int, samples: list[torch.Tensor] | None, level: float
+) -> dict:
+    """statistic on all trials, and its percentile interval over the same track resamples for every method.
+
+    With samples None only the estimate is returned, for splits too large to resample.
+    """
+    estimate = statistic(torch.arange(trials))
+    if samples is None:
+        return {"estimate": estimate}
     resampled = torch.tensor([statistic(indices) for indices in samples], dtype=torch.float64)
     tail = (1.0 - level) / 2.0
     low, high = torch.quantile(resampled, torch.tensor([tail, 1.0 - tail], dtype=torch.float64)).tolist()
-    return {"estimate": statistic(torch.arange(trials)), "low": low, "high": high}
+    return {"estimate": estimate, "low": low, "high": high}
+
 
 def run_config(config: dict, seed: int, noise: float) -> dict:
     """config with this run's seed and readout input noise; everything else unchanged."""
     return {**config, "random_state": seed, "readout": {**config["readout"], "input_noise": noise}}
+
+
+def head_file(config: dict, target: str, condition: str, fitted: str) -> Path:
+    """Where the head of one target, condition and embedding source is saved."""
+    return Path(config["readout_matrix"]["heads_dir"]) / f"{target}_{condition}_{fitted}.pt"
 
 
 def save_head(head: Readout, path: Path) -> str:
@@ -317,7 +340,7 @@ def evaluate_condition(
         scores["true"], scores["fit_recorded_eval_imagined"], scores["fit_imagined_eval_imagined"],
         samples, settings["bootstrap"]["level"],
     )
-    heads_sha256 = {fitted: save_head(head, Path(settings["heads_dir"]) / f"{name}_{fitted}.pt") for fitted, head in heads.items()}
+    heads_sha256 = {fitted: save_head(head, head_file(config, target, name, fitted)) for fitted, head in heads.items()}
     return {"cells": cells, PRIMARY: primary, "heads_sha256": heads_sha256}, scores
 
 def check_readout_inputs(config: dict) -> dict:
@@ -371,7 +394,7 @@ def fit_readout_matrix(config: dict) -> None:
     for name, run in conditions(config):
         results, scores = {}, {}
         for target in settings["targets"]:
-            results[target], scores[target] = evaluate_condition(run, cache, target, samples, f"{target}_{name}", device)
+            results[target], scores[target] = evaluate_condition(run, cache, target, samples, name, device)
             save_results(settings["trials_file"], f"{name}/{target}", trial_records(trials, scores[target]))
         level = settings["bootstrap"]["level"]
         results[f"{settings['targets'][1]}_minus_{settings['targets'][0]}"] = target_change(scores, settings["targets"], samples, level)
@@ -419,12 +442,39 @@ def seed_summary(matrix: dict, config: dict) -> dict:
     return summary
 
 
+def within_group_auroc(settled: torch.Tensor, score: torch.Tensor, groups: torch.Tensor) -> float:
+    """AUROC over settled-failed pairs from the same group only, every eligible pair weighted equally, ties half."""
+    pairs = (groups[:, None] == groups[None, :]) & settled[:, None] & ~settled[None, :]
+    wins = ((score[:, None] > score[None, :]) & pairs).sum()
+    ties = ((score[:, None] == score[None, :]) & pairs).sum()
+    return ((wins + 0.5 * ties) / pairs.sum()).item()
+
+
 def auroc(settled: torch.Tensor, score: torch.Tensor) -> float:
     """Chance that a settled trial scores above a failed one, ties counted half (Mann-Whitney)."""
-    above, below = score[settled], score[~settled]
-    wins = (above[:, None] > below[None, :]).double().mean()
-    ties = (above[:, None] == below[None, :]).double().mean()
-    return (wins + 0.5 * ties).item()
+    return within_group_auroc(settled, score, torch.zeros(len(score), dtype=torch.long))
+
+
+def seed_auroc_interval(
+    settled: torch.Tensor,
+    after: list[torch.Tensor],
+    groups: torch.Tensor,
+    samples: list[torch.Tensor] | None,
+    level: float,
+    before: list[torch.Tensor] | None = None,
+) -> dict:
+    """Mean over seeds of within-group AUROC of after, or of after minus before; each resample averages the seeds."""
+
+    def statistic(indices: torch.Tensor) -> float:
+        values = []
+        for seed, scores in enumerate(after):
+            value = within_group_auroc(settled[indices], scores[indices], groups[indices])
+            if before is not None:
+                value -= within_group_auroc(settled[indices], before[seed][indices], groups[indices])
+            values.append(value)
+        return sum(values) / len(values)
+
+    return paired_interval(statistic, len(settled), samples, level)
 
 
 def score_distribution(true_score: torch.Tensor, predicted_score: torch.Tensor, quantiles: list[float]) -> dict:

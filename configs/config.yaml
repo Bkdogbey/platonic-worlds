@@ -176,3 +176,17 @@ readout_matrix:
   bootstrap: # paired: every method is scored on the same resamples; whole val tracks are drawn, per collection run; seed is random_state
     resamples: 2000
     level: 0.95 # central percentile interval
+
+# Recovery study action control (task 9A) ---------------------------------
+# Frozen task 4 model and the task 8 sigma = readout.input_noise margin heads; train and val only, test never read.
+action_control:
+  target: 'margin' # which task 8 heads to load; both fitted sources, every seed, at readout.input_noise
+  permutations: 20 # within-mode action swaps per split, drawn with random_state; the same swaps for every head and seed
+  inputs_file: 'checkpoints/stl_recovery/task9a_rollout_inputs.pt' # start latents and actions per trial, with checks; not tracked
+  results_file: 'results/stl_recovery/task9a_action_control.json' # checks, then per split: score, error and ranking shifts by mode
+
+# Recovery study temporal-loss gradient check (task 9A) ------------------
+# Backward of the temporal loss alone through the random_state heads; no optimizer step, train trials only.
+temporal_gradient:
+  batches: 4 # train batches, drawn with random_state; each must contain settled and failed trials
+  batch_trials: 64 # trials per batch

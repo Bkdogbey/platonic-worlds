@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from dataset.torch_dataset import get_car_racing_dataloaders, make_recovery_split
 from dataset.trials import cut_recovery_data, format_counts
 from env.collect import collect_dataset, recovery_run_args
+from evaluate.action_control import extract_rollout_inputs, run_action_control
 from evaluate.compare import compare_scores
 from evaluate.readout_matrix import check_readout_inputs, fit_readout_matrix, summarize_readout_matrix
 from env.preview_episode import load_episode, play_episode
@@ -13,6 +14,7 @@ from trainers.encoder_trainer import run_encoder_training
 from trainers.invariance_eval import run_invariance_experiment
 from trainers.joint_trainer import run_joint_experiment
 from trainers.readout import train_readout
+from trainers.temporal_gradient import check_temporal_gradient
 from trainers.transfer_eval import format_adaptation, format_transfer, run_adaptation_experiment, run_transfer_experiment
 from utils import load_config, skip_run
 
@@ -66,6 +68,18 @@ with skip_run("skip", "fit_readout_matrix") as check, check():
 with skip_run("skip", "summarize_readout_matrix") as check, check():
     # Task 8 summary over seeds from the saved matrix, no refitting; saved to readout_matrix.results_file
     summarize_readout_matrix(config)
+
+with skip_run("skip", "extract_rollout_inputs") as check, check():
+    # Task 9A: start latents and actions of every train and val trial, checked against the task 8 cache
+    extract_rollout_inputs(config)
+
+with skip_run("skip", "run_action_control") as check, check():
+    # Task 9A: original vs within-mode swapped actions vs repeated start; saved to action_control.results_file
+    run_action_control(config)
+
+with skip_run("skip", "check_temporal_gradient") as check, check():
+    # Task 9A: temporal loss alone, backward through the frozen heads, no optimizer step; saved to action_control.results_file
+    check_temporal_gradient(config)
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():

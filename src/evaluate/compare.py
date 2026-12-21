@@ -14,6 +14,11 @@ from trainers.readout import load_readout, load_world_model
 from utils import save_results
 
 
+def rollout_start(model: ConvJEPA, context: torch.Tensor) -> torch.Tensor:
+    """The latent the rollout starts from: the student's layer-normed embedding of the context frames."""
+    return F.layer_norm(model.encoder(context), (model.dim,))
+
+
 def embed_trials(
     model: ConvJEPA, windows: dict[str, torch.Tensor], device: torch.device
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -26,7 +31,7 @@ def embed_trials(
     with torch.no_grad():
         context, futures, taken, _ = model.split_batch(batch)
         real = model.encode_targets(futures)  # teacher embeddings of the real future, as in task 5
-        imagined = model.rollout(F.layer_norm(model.encoder(context), (model.dim,)), taken)
+        imagined = model.rollout(rollout_start(model, context), taken)
     return real, imagined, batch["states"][:, model.ctx :, OFFSET]
 
 

@@ -11,7 +11,9 @@ from evaluate.readout_matrix import (
     head_target,
     interval_tally,
     paired_interval,
+    seed_auroc_interval,
     track_resamples,
+    within_group_auroc,
 )
 
 CONFIG = {"readout": {"target_clip": 6.67}, "task": {"center": 2.0}}
@@ -95,3 +97,19 @@ def test_tally_separates_negative_estimates_from_intervals_that_exclude_zero() -
 def test_auroc_counts_ordered_pairs_and_half_ties(score: list[float], expected: float) -> None:
     settled = torch.tensor([True, True, False, False])
     assert auroc(settled, torch.tensor(score)) == expected
+
+
+def test_within_group_auroc_ignores_pairs_across_groups() -> None:
+    settled = torch.tensor([True, False, True, False])
+    score = torch.tensor([1.0, 0.0, -5.0, -6.0])  # ordered inside each group, not across them
+    groups = torch.tensor([0, 0, 1, 1])
+    assert within_group_auroc(settled, score, groups) == 1.0
+    assert auroc(settled, score) == 0.75  # pooled, (settled -5) loses to (failed 0)
+
+
+def test_seed_auroc_interval_averages_seeds() -> None:
+    settled = torch.tensor([True, True, False, False, True, False])
+    perfect, reversed_ = torch.tensor([3.0, 2.0, 1.0, 0.0, 5.0, -1.0]), -torch.tensor([3.0, 2.0, 1.0, 0.0, 5.0, -1.0])
+    groups = torch.zeros(6, dtype=torch.long)
+    result = seed_auroc_interval(settled, [perfect, reversed_], groups, track_resamples(TRIALS, 20, 0), 0.95)
+    assert result["estimate"] == 0.5
