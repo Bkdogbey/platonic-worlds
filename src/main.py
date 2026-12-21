@@ -5,7 +5,7 @@ from dataset.torch_dataset import get_car_racing_dataloaders, make_recovery_spli
 from dataset.trials import cut_recovery_data, format_counts
 from env.collect import collect_dataset, recovery_run_args
 from evaluate.compare import compare_scores
-from evaluate.readout_matrix import check_readout_inputs
+from evaluate.readout_matrix import check_readout_inputs, fit_readout_matrix, summarize_readout_matrix
 from env.preview_episode import load_episode, play_episode
 from trainers.conv_jepa import train_conv_jepa, train_world_model
 from trainers.dynamics_trainer import format_results, run_dynamics_experiment, train_final_dynamics
@@ -55,9 +55,17 @@ with skip_run("skip", "compare_scores") as check, check():
     # Task 6 on compare.split: scores A, B and C per trial and the summary go to the compare files
     compare_scores(config)
 
-with skip_run("run", "check_readout_inputs") as check, check():
+with skip_run("skip", "check_readout_inputs") as check, check():
     # Task 8, train and val only: trials, frozen embeddings and task 6 reproduced; saved to readout_matrix.results_file
     check_readout_inputs(config)
+
+with skip_run("skip", "fit_readout_matrix") as check, check():
+    # Task 8: heads fitted on train recorded or imagined embeddings, scored on val; saved to the readout_matrix files
+    fit_readout_matrix(config)
+
+with skip_run("skip", "summarize_readout_matrix") as check, check():
+    # Task 8 summary over seeds from the saved matrix, no refitting; saved to readout_matrix.results_file
+    summarize_readout_matrix(config)
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():

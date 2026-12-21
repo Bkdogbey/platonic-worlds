@@ -42,22 +42,21 @@ def embed_windows(
     return torch.cat(embeddings), torch.cat(offsets)
 
 
-def fit_readout(config: dict, z: torch.Tensor, e_y: torch.Tensor, device: torch.device) -> Readout:
-    """Train the readout on embeddings z to predict e_y capped at readout.target_clip, for a fixed number of epochs.
+def fit_readout(config: dict, z: torch.Tensor, target: torch.Tensor, device: torch.device) -> Readout:
+    """Train the readout on embeddings z to predict target as given, for a fixed number of epochs.
 
     Each mini-batch gets fresh noise of std readout.input_noise, then the layer norm again, so the
     readout does not depend on directions that a small error in an imagined embedding would change.
     """
     cfg = config["readout"]
-    e_y = e_y.clamp(-cfg["target_clip"], cfg["target_clip"])
     torch.manual_seed(config["random_state"])
     readout = Readout(z.shape[1], cfg["hidden"]).to(device)
     optimizer = torch.optim.Adam(readout.parameters(), lr=cfg["lr"])
-    z, e_y = z.to(device), e_y.to(device)
+    z, target = z.to(device), target.to(device)
     for _ in range(cfg["epochs"]):
         for index in torch.randperm(len(z), device=device).split(cfg["batch_size"]):
             noisy = F.layer_norm(z[index] + cfg["input_noise"] * torch.randn_like(z[index]), (z.shape[1],))
-            loss = F.mse_loss(readout(noisy), e_y[index])
+            loss = F.mse_loss(readout(noisy), target[index])
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -107,8 +106,10 @@ def train_readout(config: dict) -> dict:
     # Unshuffled train order, so the seeded mini-batches in fit_readout repeat every run
     loaders = recovery_loaders(frame_stack_config(config), shuffle_train=False)
     data = {name: embed_windows(model, loader, device) for name, loader in loaders.items()}
-    readout = fit_readout(config, *data["train"], device)
-    train_mean = data["train"][1].mean().item()
+    z, e_y = data["train"]
+    clip = cfg["target_clip"]
+    readout = fit_readout(config, z, e_y.clamp(-clip, clip), device)  # capped at the road half-width
+    train_mean = e_y.mean().item()
     center = config["task"]["center"]
     results = {
         name: evaluate_readout(readout, z, e_y, train_mean, center, device) for name, (z, e_y) in data.items()

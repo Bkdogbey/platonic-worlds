@@ -2,17 +2,25 @@
 
 import hashlib
 import json
+from collections import defaultdict
 from pathlib import Path
+from typing import Callable
 
 import torch
 
 from dataset.torch_dataset import read_split, recovery_config
 from dataset.trials import check_against_split, check_trial_keys, load_trial_windows, read_saved_trials
-from evaluate.compare import embed_trials
+from evaluate.compare import embed_trials, trial_records
+from models.readout import Readout
 from stl.score import reach_hold_score
 from trainers.conv_jepa import ConvJEPA, world_model_config
-from trainers.readout import load_readout, load_world_model
+from trainers.readout import fit_readout, load_readout, load_world_model
 from utils import save_results
+
+SOURCES = ("recorded", "imagined")  # the two kinds of embedding a head is fitted on and read from
+PRIMARY = "imagined_eval_fit_imagined_minus_fit_recorded"  # imagined eval embeddings fixed, where the head was fitted changes
+CELL_METRICS = ("robustness_mae", "balanced_accuracy", "predicted_settled", "missed_recoveries", "false_successes")
+CHANGE_METRICS = ("robustness_mae", "balanced_accuracy")
 
 
 def embed_split(
@@ -131,6 +139,187 @@ def historical_baseline(config: dict, cache: dict) -> dict:
     return {"agreement_with_task6": agreement, "verdicts": verdicts}
 
 
+def head_target(offset: torch.Tensor, target: str, config: dict) -> torch.Tensor:
+    """What a head is fitted to: the offset capped at readout.target_clip, or the margin of that capped offset."""
+    clip = config["readout"]["target_clip"]
+    capped = offset.clamp(-clip, clip)
+    if target == "offset":
+        return capped
+    if target == "margin":
+        return config["task"]["center"] - capped.abs()
+    raise ValueError(f"Unknown readout target: {target}")
+
+
+def head_margin(output: torch.Tensor, target: str, config: dict) -> torch.Tensor:
+    """The margin a head's output stands for: center - |output| for an offset head, the output for a margin head."""
+    if target == "offset":
+        return config["task"]["center"] - output.abs()
+    if target == "margin":
+        return output
+    raise ValueError(f"Unknown readout target: {target}")
+
+
+def fit_heads(config: dict, train: dict[str, torch.Tensor], target: str, device: torch.device) -> dict[str, Readout]:
+    """One head per embedding source, on the same train trial-steps, labels, seed, noise and batch order."""
+    labels = head_target(train["offset"], target, config).flatten()
+    return {source: fit_readout(config, train[source].flatten(0, 1), labels, device) for source in SOURCES}
+
+
+def read_margins(
+    head: Readout, embeddings: torch.Tensor, target: str, config: dict, device: torch.device
+) -> torch.Tensor:
+    """Margins [trials, horizon] that a head reads from embeddings [trials, horizon, dim], on the CPU."""
+    with torch.no_grad():
+        output = head(embeddings.flatten(0, 1).to(device)).view(embeddings.shape[:2]).cpu()
+    return head_margin(output, target, config)
+
+def constant_margins(train_offset: torch.Tensor, eval_offset: torch.Tensor, target: str, config: dict) -> torch.Tensor:
+    """Margins [trials, horizon] of a head that always outputs the train mean of its target."""
+    mean = head_target(train_offset, target, config).mean().item()
+    return head_margin(torch.full_like(eval_offset, mean), target, config)
+
+
+def group_masks(trials: list[dict], field: str) -> dict[str, torch.Tensor]:
+    """A boolean mask over trials for each value of field, such as run or outcome."""
+    values = sorted({trial[field] for trial in trials})
+    return {value: torch.tensor([trial[field] == value for trial in trials]) for value in values}
+
+
+def score_metrics(true_score: torch.Tensor, predicted_score: torch.Tensor) -> dict:
+    """Mean absolute robustness error and the settled verdicts."""
+    return {"robustness_mae": (predicted_score - true_score).abs().mean().item(), **verdict_counts(true_score, predicted_score)}
+
+
+def margin_errors(
+    true_margin: torch.Tensor, capped_margin: torch.Tensor, predicted: torch.Tensor, outcomes: dict[str, torch.Tensor]
+) -> dict:
+    """Mean absolute margin error by horizon step and by outcome, against raw and against capped true margins."""
+    raw, capped = (predicted - true_margin).abs(), (predicted - capped_margin).abs()
+    return {
+        "raw_by_horizon": raw.mean(dim=0).tolist(),
+        "capped_by_horizon": capped.mean(dim=0).tolist(),
+        "raw_by_outcome": {name: raw[mask].mean().item() for name, mask in outcomes.items()},
+        "capped_by_outcome": {name: capped[mask].mean().item() for name, mask in outcomes.items()},
+    }
+
+
+def evaluate_cell(
+    offset: torch.Tensor, predicted: torch.Tensor, trials: list[dict], config: dict
+) -> tuple[dict, torch.Tensor]:
+    """Metrics of predicted margins [trials, horizon] against the true offsets, and the predicted score per trial.
+
+    The true score comes from the uncapped margin center - |offset|; capped margin errors are reported apart.
+    """
+    true_margin = config["task"]["center"] - offset.abs()
+    true_score, predicted_score = margin_score(true_margin, config), margin_score(predicted, config)
+    outcomes = group_masks(trials, "outcome")
+    by_outcome = {
+        name: {
+            "trials": int(mask.sum()),
+            "robustness_mae": (predicted_score[mask] - true_score[mask]).abs().mean().item(),
+            "predicted_settled": int((predicted_score[mask] >= 0).sum()),
+        }
+        for name, mask in outcomes.items()
+    }
+    metrics = {
+        **score_metrics(true_score, predicted_score),
+        "by_run": {run: score_metrics(true_score[mask], predicted_score[mask]) for run, mask in group_masks(trials, "run").items()},
+        "by_outcome": by_outcome,
+        "margin_error": margin_errors(true_margin, head_target(offset, "margin", config), predicted, outcomes),
+    }
+    return metrics, predicted_score
+
+def track_resamples(trials: list[dict], resamples: int, seed: int) -> list[torch.Tensor]:
+    """Trial indices of each resample: per run, draw as many of its tracks with replacement, keep all their trials."""
+    by_track = defaultdict(list)
+    for index, trial in enumerate(trials):
+        by_track[(trial["run"], trial["seed"])].append(index)
+    tracks_by_run = defaultdict(list)
+    for track in by_track:
+        tracks_by_run[track[0]].append(track)
+    generator = torch.Generator().manual_seed(seed)
+    samples = []
+    for _ in range(resamples):
+        chosen = []
+        for run in sorted(tracks_by_run):
+            tracks = tracks_by_run[run]
+            for pick in torch.randint(len(tracks), (len(tracks),), generator=generator).tolist():
+                chosen += by_track[tracks[pick]]
+        samples.append(torch.tensor(chosen))
+    return samples
+
+
+def paired_interval(statistic: Callable[[torch.Tensor], float], trials: int, samples: list[torch.Tensor], level: float) -> dict:
+    """statistic on all trials, and its percentile interval over the same track resamples for every method."""
+    resampled = torch.tensor([statistic(indices) for indices in samples], dtype=torch.float64)
+    tail = (1.0 - level) / 2.0
+    low, high = torch.quantile(resampled, torch.tensor([tail, 1.0 - tail], dtype=torch.float64)).tolist()
+    return {"estimate": statistic(torch.arange(trials)), "low": low, "high": high}
+
+def run_config(config: dict, seed: int, noise: float) -> dict:
+    """config with this run's seed and readout input noise; everything else unchanged."""
+    return {**config, "random_state": seed, "readout": {**config["readout"], "input_noise": noise}}
+
+
+def save_head(head: Readout, path: Path) -> str:
+    """Save a fitted head's weights and return the file's SHA-256."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(head.state_dict(), path)
+    return file_digest(str(path))
+
+
+def head_change(
+    true: torch.Tensor, before: torch.Tensor, after: torch.Tensor, samples: list[torch.Tensor], level: float
+) -> dict:
+    """Paired change from the scores before to the scores after: robustness MAE and balanced accuracy."""
+
+    def mae_change(indices: torch.Tensor) -> float:
+        return ((after[indices] - true[indices]).abs().mean() - (before[indices] - true[indices]).abs().mean()).item()
+
+    def accuracy_change(indices: torch.Tensor) -> float:
+        after_counts, before_counts = verdict_counts(true[indices], after[indices]), verdict_counts(true[indices], before[indices])
+        return after_counts["balanced_accuracy"] - before_counts["balanced_accuracy"]
+
+    return {
+        "robustness_mae": paired_interval(mae_change, len(true), samples, level),
+        "balanced_accuracy": paired_interval(accuracy_change, len(true), samples, level),
+    }
+
+
+def score_heads(
+    config: dict, cache: dict, heads: dict[str, Readout], target: str, device: torch.device
+) -> tuple[dict, dict[str, torch.Tensor]]:
+    """Metrics and per-trial scores of each head on each eval source, and of the constant baseline."""
+    settings = config["readout_matrix"]
+    train, evaluated = cache["embeddings"][settings["fit_split"]], cache["embeddings"][settings["eval_split"]]
+    trials = cache["trials"][settings["eval_split"]]
+    cells, scores = {}, {}
+    for fitted, head in heads.items():
+        for source in SOURCES:
+            name = f"fit_{fitted}_eval_{source}"
+            margins = read_margins(head, evaluated[source], target, config, device)
+            cells[name], scores[name] = evaluate_cell(evaluated["offset"], margins, trials, config)
+    constant = constant_margins(train["offset"], evaluated["offset"], target, config)
+    cells["constant"], scores["constant"] = evaluate_cell(evaluated["offset"], constant, trials, config)
+    return cells, scores
+
+
+def evaluate_condition(
+    config: dict, cache: dict, target: str, samples: list[torch.Tensor], name: str, device: torch.device
+) -> tuple[dict, dict[str, torch.Tensor]]:
+    """Fit both heads for one target and run config; the primary comparison holds imagined eval embeddings fixed."""
+    settings = config["readout_matrix"]
+    heads = fit_heads(config, cache["embeddings"][settings["fit_split"]], target, device)
+    cells, scores = score_heads(config, cache, heads, target, device)
+    offset = cache["embeddings"][settings["eval_split"]]["offset"]
+    scores["true"] = margin_score(config["task"]["center"] - offset.abs(), config)
+    primary = head_change(
+        scores["true"], scores["fit_recorded_eval_imagined"], scores["fit_imagined_eval_imagined"],
+        samples, settings["bootstrap"]["level"],
+    )
+    heads_sha256 = {fitted: save_head(head, Path(settings["heads_dir"]) / f"{name}_{fitted}.pt") for fitted, head in heads.items()}
+    return {"cells": cells, PRIMARY: primary, "heads_sha256": heads_sha256}, scores
+
 def check_readout_inputs(config: dict) -> dict:
     """Task 8 first checkpoint: check the trials, embed them with the frozen model, reproduce task 6; save it all."""
     settings = config["readout_matrix"]
@@ -147,3 +336,163 @@ def check_readout_inputs(config: dict) -> dict:
     }
     save_results(settings["results_file"], "checkpoint", results)
     return results
+
+
+def condition_name(noise: float, seed: int) -> str:
+    """The key of one run in the results: noise level and seed."""
+    return f"noise{noise}_seed{seed}"
+
+
+def conditions(config: dict) -> list[tuple[str, dict]]:
+    """Name and run config of every (noise, seed): readout.input_noise then ablation_noise, random_state then repeat_seeds."""
+    settings = config["readout_matrix"]
+    runs = []
+    for noise in (config["readout"]["input_noise"], settings["ablation_noise"]):
+        for seed in [config["random_state"], *settings["repeat_seeds"]]:
+            runs.append((condition_name(noise, seed), run_config(config, seed, noise)))
+    return runs
+
+
+def target_change(scores: dict[str, dict], targets: list[str], samples: list[torch.Tensor], level: float) -> dict:
+    """Paired change from the first target to the second, cell by cell, on the same resamples."""
+    first, second = scores[targets[0]], scores[targets[1]]
+    cells = [name for name in first if name.startswith("fit_")]
+    return {name: head_change(first["true"], first[name], second[name], samples, level) for name in cells}
+
+
+def fit_readout_matrix(config: dict) -> None:
+    """Task 8: per condition and target, fit both heads on train, score them on val, save results and trial rows."""
+    settings = config["readout_matrix"]
+    cache = torch.load(settings["embeddings_file"], weights_only=False)
+    trials = cache["trials"][settings["eval_split"]]
+    samples = track_resamples(trials, settings["bootstrap"]["resamples"], config["random_state"])
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    save_results(settings["results_file"], "matrix_settings", {"readout": config["readout"], "readout_matrix": settings})
+    for name, run in conditions(config):
+        results, scores = {}, {}
+        for target in settings["targets"]:
+            results[target], scores[target] = evaluate_condition(run, cache, target, samples, f"{target}_{name}", device)
+            save_results(settings["trials_file"], f"{name}/{target}", trial_records(trials, scores[target]))
+        level = settings["bootstrap"]["level"]
+        results[f"{settings['targets'][1]}_minus_{settings['targets'][0]}"] = target_change(scores, settings["targets"], samples, level)
+        save_results(settings["results_file"], f"matrix/{name}", results)
+
+
+def spread(values: list[float]) -> dict:
+    """Mean, standard deviation, minimum and maximum over seeds, with the per-seed values."""
+    seeds = torch.tensor(values, dtype=torch.float64)
+    return {"mean": seeds.mean().item(), "std": seeds.std().item(), "min": seeds.min().item(), "max": seeds.max().item(), "per_seed": values}
+
+
+def interval_tally(intervals: list[dict]) -> dict:
+    """Per-seed paired intervals; how many estimates are below zero, and how many intervals exclude zero on each side."""
+    return {
+        "per_seed": intervals,
+        "estimates_below_zero": sum(interval["estimate"] < 0 for interval in intervals),
+        "intervals_below_zero": sum(interval["high"] < 0 for interval in intervals),
+        "intervals_above_zero": sum(interval["low"] > 0 for interval in intervals),
+    }
+
+
+def target_seed_summary(runs: list[dict], target: str) -> dict:
+    """One target over seeds: every cell metric's spread, and the tally of the primary change."""
+    cells = {}
+    for cell in runs[0][target]["cells"]:
+        cells[cell] = {metric: spread([run[target]["cells"][cell][metric] for run in runs]) for metric in CELL_METRICS}
+    primary = {metric: interval_tally([run[target][PRIMARY][metric] for run in runs]) for metric in CHANGE_METRICS}
+    return {"cells": cells, PRIMARY: primary}
+
+
+def seed_summary(matrix: dict, config: dict) -> dict:
+    """Per noise level: each target over seeds, and the tally of the change between targets, cell by cell."""
+    settings = config["readout_matrix"]
+    change = f"{settings['targets'][1]}_minus_{settings['targets'][0]}"
+    seeds = [config["random_state"], *settings["repeat_seeds"]]
+    summary = {}
+    for noise in (config["readout"]["input_noise"], settings["ablation_noise"]):
+        runs = [matrix[condition_name(noise, seed)] for seed in seeds]
+        part = {target: target_seed_summary(runs, target) for target in settings["targets"]}
+        part[change] = {}
+        for cell in runs[0][change]:
+            part[change][cell] = {metric: interval_tally([run[change][cell][metric] for run in runs]) for metric in CHANGE_METRICS}
+        summary[f"noise{noise}"] = part
+    return summary
+
+
+def auroc(settled: torch.Tensor, score: torch.Tensor) -> float:
+    """Chance that a settled trial scores above a failed one, ties counted half (Mann-Whitney)."""
+    above, below = score[settled], score[~settled]
+    wins = (above[:, None] > below[None, :]).double().mean()
+    ties = (above[:, None] == below[None, :]).double().mean()
+    return (wins + 0.5 * ties).item()
+
+
+def score_distribution(true_score: torch.Tensor, predicted_score: torch.Tensor, quantiles: list[float]) -> dict:
+    """Quantiles and spread of predicted scores, the share called settled, and the median within each true verdict."""
+    settled = true_score >= 0
+    predicted = predicted_score.double()
+    values = torch.quantile(predicted, torch.tensor(quantiles, dtype=torch.float64)).tolist()
+    return {
+        "quantiles": dict(zip([str(level) for level in quantiles], values)),
+        "std": predicted.std().item(),
+        "share_at_or_above_zero": (predicted >= 0).double().mean().item(),
+        "median_if_settled": predicted[settled].median().item(),
+        "median_if_failed": predicted[~settled].median().item(),
+    }
+
+
+def ranking_cells(rows: list[dict], samples: list[torch.Tensor], config: dict) -> dict:
+    """Per cell of one condition and target: AUROC, the interval of AUROC - 0.5, and the predicted-score distribution."""
+    settings = config["readout_matrix"]
+    true = torch.tensor([row["true"] for row in rows])
+    settled = true >= 0
+    cells = [name for name in rows[0] if name.startswith("fit_")] + ["constant"]
+    ranking = {}
+    for cell in cells:
+        predicted = torch.tensor([row[cell] for row in rows])
+
+        def above_chance(indices: torch.Tensor, predicted: torch.Tensor = predicted) -> float:
+            return auroc(settled[indices], predicted[indices]) - 0.5
+
+        ranking[cell] = {
+            "auroc": auroc(settled, predicted),
+            "auroc_minus_half": paired_interval(above_chance, len(rows), samples, settings["bootstrap"]["level"]),
+            "distribution": score_distribution(true, predicted, settings["quantiles"]),
+        }
+    return ranking
+
+
+def ranking_seed_summary(ranking: dict, config: dict) -> dict:
+    """Per noise level, target and cell: AUROC spread over seeds, and the tally of AUROC - 0.5 intervals."""
+    settings = config["readout_matrix"]
+    seeds = [config["random_state"], *settings["repeat_seeds"]]
+    summary = {}
+    for noise in (config["readout"]["input_noise"], settings["ablation_noise"]):
+        runs = [ranking[condition_name(noise, seed)] for seed in seeds]
+        summary[f"noise{noise}"] = {}
+        for target in settings["targets"]:
+            cells = {}
+            for cell in runs[0][target]:
+                cells[cell] = {
+                    "auroc": spread([run[target][cell]["auroc"] for run in runs]),
+                    "auroc_minus_half": interval_tally([run[target][cell]["auroc_minus_half"] for run in runs]),
+                }
+            summary[f"noise{noise}"][target] = cells
+    return summary
+
+
+def summarize_readout_matrix(config: dict) -> dict:
+    """Task 8 summary from the saved matrix and trial rows, without refitting: seeds, ranking and score spread."""
+    settings = config["readout_matrix"]
+    with Path(settings["results_file"]).open() as results_file:
+        matrix = json.load(results_file)["matrix"]
+    with Path(settings["trials_file"]).open() as trials_file:
+        records = json.load(trials_file)
+    first = next(iter(records.values()))[settings["targets"][0]]
+    samples = track_resamples(first, settings["bootstrap"]["resamples"], config["random_state"])
+    ranking = {}
+    for name, targets in records.items():
+        ranking[name] = {target: ranking_cells(rows, samples, config) for target, rows in targets.items()}
+    summary = {"seeds": seed_summary(matrix, config), "ranking": ranking, "ranking_seeds": ranking_seed_summary(ranking, config)}
+    save_results(settings["results_file"], "summary", summary)
+    return summary
