@@ -1,0 +1,53 @@
+{
+ "checkpoint": {
+  "trials": {
+   "train": 922,
+   "val": 172
+  },
+  "extraction": {
+   "checkpoint": "checkpoints/stl_recovery/world_model.ckpt",
+   "checkpoint_sha256": "4fe61df3fe63d7ec7845606a238db91845d5f6fe11d2aab33f5399d24c52f657",
+   "weights_sha256": "4148407602eacb31defacb529f1927d477f3c771b6ac10fb6dd051e2b72b93c0",
+   "weights_unchanged": true,
+   "eval_mode": true,
+   "no_gradients": true,
+   "rollout_ignores_future": true
+  },
+  "readout_checkpoint": "checkpoints/stl_recovery/readout.pt",
+  "readout_checkpoint_sha256": "09317f78a5a4b1b5811da6bbcf3c6865956bafc4d9b6a54dfb1b7854ac6c288d",
+  "historical_baseline": {
+   "agreement_with_task6": {
+    "score_a": {
+     "max_abs_diff": 0.0,
+     "verdict_flips": 0
+    },
+    "score_b": {
+     "max_abs_diff": 1.3828277587890625e-05,
+     "verdict_flips": 0
+    },
+    "score_c": {
+     "max_abs_diff": 5.245208740234375e-06,
+     "verdict_flips": 0
+    }
+   },
+   "verdicts": {
+    "recorded": {
+     "trials": 172,
+     "true_settled": 97,
+     "predicted_settled": 142,
+     "missed_recoveries": 5,
+     "false_successes": 50,
+     "balanced_accuracy": 0.6408934593200684
+    },
+    "imagined": {
+     "trials": 172,
+     "true_settled": 97,
+     "predicted_settled": 53,
+     "missed_recoveries": 58,
+     "false_successes": 14,
+     "balanced_accuracy": 0.607697606086731
+    }
+   }
+  }
+ }
+}

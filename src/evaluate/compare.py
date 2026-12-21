@@ -14,6 +14,22 @@ from trainers.readout import load_readout, load_world_model
 from utils import save_results
 
 
+def embed_trials(
+    model: ConvJEPA, windows: dict[str, torch.Tensor], device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Per trial: teacher embeddings of the real future, imagined embeddings from the rollout, and true e_y.
+
+    Embeddings are [trials, horizon, dim] and e_y is [trials, horizon], all on device; step j is
+    the frame j steps after the exit. The rollout sees only the context frames and the actions taken.
+    """
+    batch = {key: value.to(device) for key, value in windows.items()}
+    with torch.no_grad():
+        context, futures, taken, _ = model.split_batch(batch)
+        real = model.encode_targets(futures)  # teacher embeddings of the real future, as in task 5
+        imagined = model.rollout(F.layer_norm(model.encoder(context), (model.dim,)), taken)
+    return real, imagined, batch["states"][:, model.ctx :, OFFSET]
+
+
 def read_offsets(
     model: ConvJEPA, readout: Readout, windows: dict[str, torch.Tensor], device: torch.device
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -21,14 +37,10 @@ def read_offsets(
 
     Each is [trials, horizon]; step j is the frame j steps after the exit.
     """
-    batch = {key: value.to(device) for key, value in windows.items()}
+    real, imagined, true = embed_trials(model, windows, device)
     with torch.no_grad():
-        context, futures, taken, _ = model.split_batch(batch)
-        real = model.encode_targets(futures)  # teacher embeddings of the real future, as in task 5
-        imagined = model.rollout(F.layer_norm(model.encoder(context), (model.dim,)), taken)
         b = readout(real.flatten(0, 1)).view(real.shape[:2])
         c = readout(imagined.flatten(0, 1)).view(imagined.shape[:2])
-    true = batch["states"][:, model.ctx :, OFFSET]
     return true.cpu(), b.cpu(), c.cpu()
 
 

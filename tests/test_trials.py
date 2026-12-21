@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from dataset.trials import count_outcomes, find_trials, timing_share
+from dataset.trials import check_trial_keys, count_outcomes, find_trials, timing_share
 
 TASK = {"center": 2.0, "stay": 1, "window": 4, "skip_intro": 0}
 
@@ -48,3 +48,21 @@ def test_timing_share_leaves_out_runs_not_listed() -> None:
         {"run": "normal", "outcome": "settled"},  # not counted
     ]
     assert timing_share(trials, ["recovery", "failure"]) == pytest.approx(0.5)
+
+
+def trial(run: str, seed: int, exit_step: int) -> dict:
+    return {"run": run, "seed": seed, "exit_step": exit_step}
+
+
+def test_separate_tracks_and_unique_keys_pass() -> None:
+    check_trial_keys({"train": [trial("normal", 1, 30), trial("normal", 1, 90)], "val": [trial("normal", 2, 30)]})
+
+
+def test_a_track_in_two_splits_is_rejected() -> None:
+    with pytest.raises(ValueError, match="shares tracks"):
+        check_trial_keys({"train": [trial("normal", 1, 30)], "val": [trial("normal", 1, 90)]})
+
+
+def test_a_repeated_trial_is_rejected() -> None:
+    with pytest.raises(ValueError, match="repeated"):
+        check_trial_keys({"train": [trial("failure", 3, 40), trial("failure", 3, 40)]})

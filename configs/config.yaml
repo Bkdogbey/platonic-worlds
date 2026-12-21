@@ -156,3 +156,14 @@ compare:
   deciding_ratio: 2.0 # C is wrong "mainly at the deciding step" if its error there is at least this times its average
   trials_file: 'results/stl_recovery/task6_trials.json' # per trial: scores, verdicts and errors, one section per split
   results_file: 'results/stl_recovery/task6_summary.json' # how often and why, one section per split
+
+# Recovery study readout matrix (task 8) ---------------------------------
+# Frozen task 4 model; per-step readouts fitted on recorded or imagined embeddings
+# of train trials and evaluated on val trials only. The test split is never read.
+readout_matrix:
+  fit_split: 'train' # readouts and the constant baseline are fitted on these trials
+  eval_split: 'val' # everything is evaluated here; these two are the only sections read from recovery_data.trials_file
+  deadline: 22 # latest start of the 9-step stay, counted from the first future step (task.window - task.stay); hold is task.stay
+  chunk_trials: 64 # trials decoded and embedded at a time
+  embeddings_file: 'checkpoints/stl_recovery/task8_embeddings.pt' # recorded and imagined embeddings, trials and checks; large, not tracked
+  results_file: 'results/stl_recovery/task8_readout_matrix.json' # checks, checkpoint identities and results, one section per stage

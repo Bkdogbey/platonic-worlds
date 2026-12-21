@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from functools import partial
+from pathlib import Path
 
 import torch
 import webdataset as wds
@@ -60,6 +62,35 @@ def list_trials(episodes: list[dict], task: dict) -> list[dict]:
             source = {key: episode[key] for key in ("run", "seed", "path")}
             trials.append({**source, **trial})
     return trials
+
+
+def read_saved_trials(config: dict, names: list[str]) -> dict[str, list[dict]]:
+    """The task 3 trials of the named splits, as saved in recovery_data.trials_file."""
+    with Path(config["recovery_data"]["trials_file"]).open() as trials_file:
+        saved = json.load(trials_file)
+    return {name: saved[name] for name in names}
+
+
+def check_trial_keys(trials: dict[str, list[dict]]) -> None:
+    """Raise if a track (run, seed) is in two splits, or a (run, seed, exit_step) key repeats."""
+    seen_tracks, keys = set(), []
+    for name, part in trials.items():
+        tracks = {(trial["run"], trial["seed"]) for trial in part}
+        shared = seen_tracks & tracks
+        if shared:
+            raise ValueError(f"{name} shares tracks with an earlier split: {sorted(shared)}")
+        seen_tracks |= tracks
+        keys += [(trial["run"], trial["seed"], trial["exit_step"]) for trial in part]
+    if len(keys) != len(set(keys)):
+        raise ValueError(f"{len(keys) - len(set(keys))} repeated (run, seed, exit_step) keys")
+
+
+def check_against_split(trials: dict[str, list[dict]], split: dict[str, list[dict]], task: dict) -> None:
+    """Raise if the saved trials of a split differ from the trials found again on its tracks."""
+    for name, part in trials.items():
+        found = list_trials(split[name], task)
+        if found != part:
+            raise ValueError(f"{name}: {len(part)} saved trials, {len(found)} found again, and they differ")
 
 
 def load_trial_windows(trials: list[dict], config: dict) -> dict[str, torch.Tensor]:
