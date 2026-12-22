@@ -44,3 +44,13 @@ def evaluate_snapshot(
     for name, reader in readers.items():
         result["readers"][name], scores[name] = reader_metrics(reader, rolled, tensors["offset"], trials, config, device)
     return result, scores
+
+
+def read_traces(
+    readers: dict[str, Readout], embeddings: torch.Tensor, config: dict, device: torch.device
+) -> dict[str, torch.Tensor]:
+    """Per-step margins [trials, horizon] that every reader reads from embeddings [trials, horizon, dim], on the CPU."""
+    traces = {}
+    for name, reader in readers.items():
+        traces[name] = read_margins(reader, embeddings, config["action_control"]["target"], config, device)
+    return traces

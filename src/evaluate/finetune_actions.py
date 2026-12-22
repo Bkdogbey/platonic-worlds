@@ -1,6 +1,5 @@
 """Task 9B: task 9A's action controls on the task 4 predictor and every fine-tuned predictor, on val."""
 
-import json
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -10,19 +9,19 @@ import torch
 from evaluate.action_control import action_conditions, latent_summary
 from evaluate.finetune_comparison import (
     comparison_predictors,
+    fresh_hashes,
     load_checked_cache,
     load_fresh_readout,
     load_val_scores,
     predictor_name,
     reader_groups,
-    task8_readers,
+    recorded_readers,
 )
-from evaluate.finetune_eval import apply_dynamics_state
+from evaluate.finetune_eval import apply_dynamics_state, read_traces
 from evaluate.readout_matrix import (
     batched_within_group_auroc,
     margin_score,
     mode_codes,
-    read_margins,
     seed_metric_interval,
     track_resamples,
 )
@@ -37,10 +36,9 @@ def score_embeddings(
     readers: dict[str, Readout], embeddings: torch.Tensor, config: dict, device: torch.device
 ) -> dict[str, torch.Tensor]:
     """Predicted robustness per trial from every reader reading embeddings [trials, horizon, dim]."""
-    target = config["action_control"]["target"]
     scores = {}
-    for name, reader in readers.items():
-        scores[name] = margin_score(read_margins(reader, embeddings, target, config, device), config)
+    for name, traces in read_traces(readers, embeddings, config, device).items():
+        scores[name] = margin_score(traces, config)
     return scores
 
 
@@ -63,13 +61,8 @@ def extract_action_scores(config: dict) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     val, trials = trial_tensors(config, config["readout_matrix"]["eval_split"])
     dim = val["start"].shape[-1]
-    recorded = {}
-    for name, reader in task8_readers(config, dim, device).items():
-        if name.startswith("recorded_"):
-            recorded[name] = reader
-    with Path(settings["results_file"]).open() as results_file:
-        evaluated = json.load(results_file)["comparison_val"]["predictors"]
-    fresh_sha256 = {predictor_name(entry["setting"], entry["seed"]): entry["fresh_sha256"] for entry in evaluated}
+    recorded = recorded_readers(config, dim, device)
+    fresh_sha256 = fresh_hashes(config)
     model = load_world_model(config).to(device)
     scores, latent = {}, {}
     for setting, seed, state in comparison_predictors(config, model):
@@ -125,19 +118,22 @@ def effect_change(metric: Callable[[torch.Tensor, torch.Tensor], float]) -> Call
 
 
 def stack_intervals(
-    metrics: dict[str, Callable], after: object, before: object, trials: int, samples: list[torch.Tensor], level: float
+    metrics: dict[str, Callable], after: object, before: object | None, trials: int, samples: list[torch.Tensor], level: float
 ) -> dict:
-    """Every metric's track interval for after minus before."""
+    """Every metric's track interval for after, or for after minus before."""
+    paired = None
+    if before is not None:
+        paired = [before]
     intervals = {}
     for name, metric in metrics.items():
-        intervals[name] = seed_metric_interval(metric, [after], trials, samples, level, [before])
+        intervals[name] = seed_metric_interval(metric, [after], trials, samples, level, paired)
     return intervals
 
 
 def action_intervals(config: dict) -> dict:
     """Per reader group: each setting's swap and repeated-start effects, and the configured differences in swap effect."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    cache, _ = load_checked_cache(config, "action_scores_file", "comparison_actions")
+    cache, _ = load_checked_cache(config["predictor_finetune"], "action_scores_file", "comparison_actions", "scores_sha256")
     _, seeds = load_val_scores(config)
     bootstrap = config["readout_matrix"]["bootstrap"]
     resamples = track_resamples(cache["trials"], bootstrap["resamples"], config["random_state"])

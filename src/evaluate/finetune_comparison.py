@@ -80,19 +80,18 @@ def compare_pair(
     }
 
 
-def load_checked_cache(config: dict, file_key: str, section: str) -> tuple[dict, dict]:
-    """The cache at predictor_finetune[file_key], refused if its hash differs from the saved section's; and that section."""
-    settings = config["predictor_finetune"]
+def load_checked_cache(settings: dict, file_key: str, section: str, hash_key: str) -> tuple[dict, dict]:
+    """The cache at settings[file_key] and its saved section, refused if the file's hash differs from section[hash_key]."""
     with Path(settings["results_file"]).open() as results_file:
         saved = json.load(results_file)[section]
-    if file_digest(settings[file_key]) != saved["scores_sha256"]:
+    if file_digest(settings[file_key]) != saved[hash_key]:
         raise ValueError(f"{settings[file_key]} does not match the hash saved in {section}")
     return torch.load(settings[file_key], weights_only=False), saved
 
 
 def load_val_scores(config: dict) -> tuple[dict, list[int]]:
     """The val scores cache, refused if its hash differs from comparison_val, and the seeds evaluated there."""
-    cache, evaluated = load_checked_cache(config, "val_scores_file", "comparison_val")
+    cache, evaluated = load_checked_cache(config["predictor_finetune"], "val_scores_file", "comparison_val", "scores_sha256")
     seeds = list(dict.fromkeys(entry["seed"] for entry in evaluated["predictors"] if entry["seed"] is not None))
     return cache, seeds
 
@@ -131,6 +130,21 @@ def comparison_predictors(config: dict, model: ConvJEPA) -> list[tuple[str, int 
         predictors.append((record["setting"], record["seed"], load_comparison_state(record)))
     return predictors
 
+
+def recorded_readers(config: dict, dim: int, device: torch.device) -> dict[str, Readout]:
+    """Task 8's hash-checked heads fitted on recorded latents, named recorded_seed<seed>."""
+    recorded = {}
+    for name, reader in task8_readers(config, dim, device).items():
+        if name.startswith("recorded_"):
+            recorded[name] = reader
+    return recorded
+
+
+def fresh_hashes(config: dict) -> dict[str, str]:
+    """The hash saved for every predictor's fresh readout in comparison_val, by predictor name."""
+    with Path(config["predictor_finetune"]["results_file"]).open() as results_file:
+        evaluated = json.load(results_file)["comparison_val"]["predictors"]
+    return {predictor_name(entry["setting"], entry["seed"]): entry["fresh_sha256"] for entry in evaluated}
 
 def load_fresh_readout(config: dict, name: str, sha256: str, dim: int, device: torch.device) -> Readout:
     """One predictor's saved fresh readout, refused if the file's hash differs from the one saved at evaluation."""

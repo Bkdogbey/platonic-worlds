@@ -220,3 +220,13 @@ predictor_finetune:
   weight_grid: # auxiliary weights tried one term at a time on inner_holdout; the chosen pair is reused unchanged in +both
     margin: [0.1, 1.0, 10.0]
     robustness: [0.1, 1.0, 10.0]
+
+# Task 9C: what temporal supervision changed, from the saved task 9B predictors (no retraining) -----
+temporal_analysis:
+  traces_file: 'checkpoints/stl_recovery/task9c_margin_traces.pt' # per-step margins every reader reads from val and train rollouts and recorded val latents; never overwritten
+  results_file: 'results/stl_recovery/task9c_temporal_analysis.json' # every 9C analysis, one section each
+  boundary_bins: [0.0, 0.25, 0.5, 1.0] # edges of the |true robustness| bins near the satisfaction boundary, in margin units; the last bin is open; fixed before any result
+  primary: # 9C-4 rule, fixed before any result: an interval of the shift-corrected difference that holds 0 reads as 'the gain was a shift'; one that excludes 0 in the first setting's favour reads as 'more than a shift'
+    group: independent # task 8 heads never trained against
+    metric: robustness_mae
+    comparisons: [margin_minus_jepa, both_minus_margin]

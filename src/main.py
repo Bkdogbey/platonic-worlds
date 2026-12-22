@@ -8,6 +8,14 @@ from evaluate.action_control import extract_rollout_inputs, run_action_control
 from evaluate.compare import compare_scores
 from evaluate.finetune_actions import action_intervals, extract_action_scores
 from evaluate.finetune_comparison import compare_conditions, evaluate_comparison
+from evaluate.temporal_analysis import (
+    boundary_analysis,
+    extract_margin_traces,
+    shift_analysis,
+    timing_analysis,
+    transfer_analysis,
+    verdict_analysis,
+)
 from evaluate.readout_matrix import check_readout_inputs, fit_readout_matrix, summarize_readout_matrix
 from env.preview_episode import load_episode, play_episode
 from trainers.conv_jepa import train_conv_jepa, train_world_model
@@ -138,6 +146,36 @@ with skip_run("skip", "extract_action_scores") as check, check():
 with skip_run("skip", "action_intervals") as check, check():
     # Task 9B: track intervals of the swap and repeated-start effects per condition, and differences in swap effect
     action_intervals(config)
+
+
+with skip_run("skip", "extract_margin_traces") as check, check():
+    # Task 9C: per-step margins of every task 9B predictor on val and train rollouts and recorded val latents
+    extract_margin_traces(config)
+
+
+with skip_run("skip", "verdict_analysis") as check, check():
+    # Task 9C: errors on settled and failed trials, false successes and missed recoveries, with paired track intervals
+    verdict_analysis(config)
+
+
+with skip_run("skip", "boundary_analysis") as check, check():
+    # Task 9C: error, bias and verdict agreement in fixed bins of |true robustness| near the satisfaction boundary
+    boundary_analysis(config)
+
+
+with skip_run("skip", "shift_analysis") as check, check():
+    # Task 9C: errors, verdicts and AUROC before and after removing each predictor's train-fitted constant shift
+    shift_analysis(config)
+
+
+with skip_run("skip", "timing_analysis") as check, check():
+    # Task 9C: deciding-step match and distance, margin-shape error and error by horizon step, all unchanged by a shift
+    timing_analysis(config)
+
+
+with skip_run("skip", "transfer_analysis") as check, check():
+    # Task 9C: every metric on rollouts and on recorded val latents, the imagined-minus-recorded gap and its differences
+    transfer_analysis(config)
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():
