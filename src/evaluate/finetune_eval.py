@@ -8,7 +8,7 @@ from models.readout import Readout
 from trainers.conv_jepa import ConvJEPA
 
 
-def load_dynamics(model: ConvJEPA, state: dict[str, dict[str, torch.Tensor]]) -> ConvJEPA:
+def apply_dynamics_state(model: ConvJEPA, state: dict[str, dict[str, torch.Tensor]]) -> ConvJEPA:
     """Put a snapshot's predictor and action embedding weights into the model."""
     model.pred.load_state_dict(state["pred"])
     model.act_embed.load_state_dict(state["act_embed"])
@@ -32,7 +32,8 @@ def evaluate_snapshot(
     trials: list[dict], device: torch.device,
 ) -> tuple[dict, dict[str, torch.Tensor]]:
     """Roll out with a snapshot's dynamics; latent error and contraction by horizon, and every reader's metrics and scores."""
-    rolled = roll_out(load_dynamics(model, state), tensors["start"], tensors["actions"], config["readout_matrix"]["chunk_trials"], device)
+    model = apply_dynamics_state(model, state)
+    rolled = roll_out(model, tensors["start"], tensors["actions"], config["readout_matrix"]["chunk_trials"], device)
     pairs = mode_derangement(trials, torch.Generator().manual_seed(config["random_state"]))
     result = {
         "latent_error_by_horizon": (rolled - tensors["targets"]).abs().mean(dim=(0, 2)).tolist(),

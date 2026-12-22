@@ -157,7 +157,6 @@ These are Task 9A's controls: 20 within-mode action swaps (the same permutations
 
 ## Open issues
 
-- **Two functions named `load_dynamics`.** One is `src/evaluate/finetune_eval.py` (puts a state dict into a model). The other is `src/trainers/dynamics_trainer.py` (loads a checkpoint file). Renaming the first to `apply_dynamics_state` is proposed.
 - **Older evaluation code in `trainers/`.** `src/trainers/transfer_eval.py` and `src/trainers/invariance_eval.py` predate Task 9B and should move to `src/evaluate/`.
 - **The inner readout file isn't protected.** `measure_gradient_scales` saves it with an ordinary write, so rerunning that block replaces the file. The weights would come out identical, but rerunning should still be avoided.
 - **Task 8's saved AUROCs are float64.** They differ from today's float32 path after the 7th decimal.

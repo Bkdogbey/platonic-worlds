@@ -7,7 +7,7 @@ import torch
 
 from dataset.torch_dataset import read_split
 from evaluate.action_control import load_heads, roll_out
-from evaluate.finetune_eval import evaluate_snapshot, load_dynamics
+from evaluate.finetune_eval import apply_dynamics_state, evaluate_snapshot
 from evaluate.readout_matrix import file_digest, head_target, margin_score, save_head, weights_digest
 from models.readout import Readout
 from trainers.conv_jepa import ConvJEPA, world_model_config
@@ -93,7 +93,8 @@ def fresh_readout(
     config: dict, model: ConvJEPA, state: dict, train: dict[str, torch.Tensor], device: torch.device
 ) -> Readout:
     """A margin head fitted on the train rollouts of one predictor state, like task 8's rollout-fitted head."""
-    rolled = roll_out(load_dynamics(model, state), train["start"], train["actions"], config["readout_matrix"]["chunk_trials"], device)
+    model = apply_dynamics_state(model, state)
+    rolled = roll_out(model, train["start"], train["actions"], config["readout_matrix"]["chunk_trials"], device)
     return fit_margin_readout(config, rolled, train["offset"], device)
 
 
@@ -475,7 +476,7 @@ def gradient_contributions(config: dict) -> dict:
         records = json.load(results_file)["comparison_training"]["runs"]
     final = []
     for record in records:
-        load_dynamics(model, load_comparison_state(record))
+        apply_dynamics_state(model, load_comparison_state(record))
         measures = [weighted_gradients(model, head, batch, record["weights"], config) for batch in batches]
         final.append({"setting": record["setting"], "seed": record["seed"], **mean_measures(measures)})
     results = {"batches": len(batches), "batch_trials": settings["batch_trials"], "task4": task4, "final": final}

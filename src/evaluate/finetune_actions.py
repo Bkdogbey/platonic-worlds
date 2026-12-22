@@ -17,7 +17,7 @@ from evaluate.finetune_comparison import (
     reader_groups,
     task8_readers,
 )
-from evaluate.finetune_eval import load_dynamics
+from evaluate.finetune_eval import apply_dynamics_state
 from evaluate.readout_matrix import (
     batched_within_group_auroc,
     margin_score,
@@ -50,7 +50,7 @@ def predictor_actions(
 ) -> tuple[dict, dict[str, list[float]]]:
     """Reader scores: original actions, each within-mode swap [swaps, trials], the repeated start; and latent distances."""
     score = partial(score_embeddings, readers, config=config, device=device)
-    outputs = action_conditions(config, load_dynamics(model, state), val, score, trials, device)
+    outputs = action_conditions(config, apply_dynamics_state(model, state), val, score, trials, device)
     scores = {"original": outputs["original"], "swapped": {}, "repeated_start": outputs["repeated_start"]}
     for name in readers:
         scores["swapped"][name] = torch.stack([swap[name] for swap in outputs["swapped"]])
