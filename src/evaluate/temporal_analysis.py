@@ -306,10 +306,8 @@ def primary_intervals(config: dict, tables: dict) -> dict:
     return {"rule": rule, "intervals": intervals}
 
 
-def shift_analysis(config: dict) -> dict:
-    """Per reader group, before and after removing each predictor's train-fitted shift: errors, verdicts and AUROC."""
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    inputs = analysis_inputs(config, device)
+def shift_tables(inputs: dict, config: dict, device: torch.device) -> tuple[dict, dict]:
+    """The train-fitted shift constants under config, and every metric's levels and differences before and after removing them."""
     constants = shift_constants(inputs["cache"], config)
     variants = {"uncorrected": inputs, "corrected": {**inputs, "scores": shifted_scores(inputs["scores"], constants)}}
     metrics = error_metrics(inputs["true"], mode_codes(inputs["trials"]).to(device))
@@ -319,6 +317,14 @@ def shift_analysis(config: dict) -> dict:
         for group, readers in reader_groups(config).items():
             levels, differences = interval_tables(variant_inputs, setting_stacks(variant_inputs, readers, device), metrics)
             tables[variant][group] = {"levels": levels, "differences": differences}
+    return constants, tables
+
+
+def shift_analysis(config: dict) -> dict:
+    """Per reader group, before and after removing each predictor's train-fitted shift: errors, verdicts and AUROC."""
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    inputs = analysis_inputs(config, device)
+    constants, tables = shift_tables(inputs, config, device)
     results = {
         "constants": constants, "seeds": inputs["seeds"], **inputs["bootstrap"],
         "primary": primary_intervals(config, tables), **tables,
@@ -371,6 +377,15 @@ def modal_step_rate(true: torch.Tensor, config: dict) -> float:
     return (steps == steps.mode().values).float().mean().item()
 
 
+def measure_tables(inputs: dict, measures: dict[str, dict], readers: list[str], device: torch.device) -> tuple[dict, dict]:
+    """Levels and configured paired differences of each per-trial measure's mean, for one reader group."""
+    levels, differences = {}, {}
+    for measure, scores in measures.items():
+        stacks = setting_stacks({**inputs, "scores": scores}, readers, device)
+        levels[measure], differences[measure] = interval_tables(inputs, stacks, {measure: trial_mean})
+    return levels, differences
+
+
 def timing_analysis(config: dict) -> dict:
     """Per reader group: deciding-step match and distance and shape error with paired intervals, and error by step."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -380,10 +395,8 @@ def timing_analysis(config: dict) -> dict:
     traces = {**inputs, "scores": {name: cached["val"] for name, cached in inputs["cache"]["traces"].items()}}
     levels, differences, horizon = {}, {}, {}
     for group, readers in reader_groups(config).items():
-        levels[group], differences[group], horizon[group] = {}, {}, {}
-        for measure, scores in measures.items():
-            stacks = setting_stacks({**inputs, "scores": scores}, readers, device)
-            levels[group][measure], differences[group][measure] = interval_tables(inputs, stacks, {measure: trial_mean})
+        levels[group], differences[group] = measure_tables(inputs, measures, readers, device)
+        horizon[group] = {}
         for name, stack in setting_stacks(traces, readers, device).items():
             horizon[group][name] = horizon_errors(stack, true.to(device))
     results = {

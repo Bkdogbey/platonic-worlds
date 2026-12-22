@@ -16,6 +16,7 @@ from evaluate.temporal_analysis import (
     transfer_analysis,
     verdict_analysis,
 )
+from evaluate.temporal_generalization import label_summary, requirement_tables, requirement_timing, transfer_intervals
 from evaluate.readout_matrix import check_readout_inputs, fit_readout_matrix, summarize_readout_matrix
 from env.preview_episode import load_episode, play_episode
 from trainers.conv_jepa import train_conv_jepa, train_world_model
@@ -176,6 +177,26 @@ with skip_run("skip", "timing_analysis") as check, check():
 with skip_run("skip", "transfer_analysis") as check, check():
     # Task 9C: every metric on rollouts and on recorded val latents, the imagined-minus-recorded gap and its differences
     transfer_analysis(config)
+
+
+with skip_run("skip", "requirement_labels") as check, check():
+    # Task 10A: true labels under every evaluated deadline and hold, how far each is from training, the modal-step reference
+    label_summary(config)
+
+
+with skip_run("skip", "requirement_tables") as check, check():
+    # Task 10A: every metric under each evaluated deadline and hold, zero-shot and with a train-fitted shift removed
+    requirement_tables(config)
+
+
+with skip_run("skip", "transfer_intervals") as check, check():
+    # Task 10A: advantage over margin at the training pair, its mean over unseen pairs, and their interaction
+    transfer_intervals(config)
+
+
+with skip_run("skip", "requirement_timing") as check, check():
+    # Task 10A: deciding-step match and distance under each evaluated deadline and hold, with paired differences
+    requirement_timing(config)
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():
