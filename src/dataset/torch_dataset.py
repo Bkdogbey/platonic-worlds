@@ -48,24 +48,33 @@ def list_episodes(root: str) -> list[dict]:
     return episodes
 
 
-def split_episodes(episodes: list[dict], config: dict) -> dict[str, list[dict]]:
-    """Hold out whole seeds per run, so no track appears in two splits."""
-    cfg = config["dataset"]
-    rng = np.random.default_rng(config["random_state"])
-    split = {"train": [], "val": [], "test": []}
+def held_out_name(rank: int, held_out: dict[str, int], rest: str) -> str:
+    """The split a track lands in from its rank in its run's shuffled order: held-out splits first, in order."""
+    bound = 0
+    for name, count in held_out.items():
+        bound += count
+        if rank < bound:
+            return name
+    return rest
+
+
+def hold_out_tracks(episodes: list[dict], held_out: dict[str, int], rest: str, seed: int) -> dict[str, list[dict]]:
+    """Per run, send held_out[name] whole tracks to each named split, in order, and the remaining tracks to rest."""
+    rng = np.random.default_rng(seed)
+    split = {rest: [], **{name: [] for name in held_out}}
     for run in sorted({episode["run"] for episode in episodes}):
         run_episodes = [e for e in episodes if e["run"] == run]
         order = rng.permutation(len(run_episodes))
-        n_test, n_val = cfg["test_per_run"], cfg["val_per_run"]
         for rank, index in enumerate(order):
-            if rank < n_test:
-                name = "test"
-            elif rank < n_test + n_val:
-                name = "val"
-            else:
-                name = "train"
-            split[name].append(run_episodes[index])
+            split[held_out_name(rank, held_out, rest)].append(run_episodes[index])
     return split
+
+
+def split_episodes(episodes: list[dict], config: dict) -> dict[str, list[dict]]:
+    """Hold out whole seeds per run, so no track appears in two splits."""
+    cfg = config["dataset"]
+    held_out = {"test": cfg["test_per_run"], "val": cfg["val_per_run"]}
+    return hold_out_tracks(episodes, held_out, "train", config["random_state"])
 
 
 def write_split(split: dict[str, list[dict]], path: str, exclusive: bool = False) -> None:
@@ -76,11 +85,11 @@ def write_split(split: dict[str, list[dict]], path: str, exclusive: bool = False
         json.dump(split, split_file, indent=2)
 
 
-def read_split(path: str) -> dict[str, list[dict]]:
-    """Load a split saved by write_split."""
+def read_split(path: str, names: tuple[str, ...] = ("train", "val", "test")) -> dict[str, list[dict]]:
+    """Load a split saved by write_split; names are the sections it must have."""
     with Path(path).open() as split_file:
         split = json.load(split_file)
-    missing = {"train", "val", "test"} - set(split)
+    missing = set(names) - set(split)
     if missing:
         raise ValueError(f"Split file {path} is missing {sorted(missing)}")
     return split
@@ -122,6 +131,15 @@ def make_recovery_split(config: dict) -> dict[str, list[dict]]:
     cfg = recovery_config(config)
     split = split_episodes(list_episodes(cfg["dataset"]["root"]), cfg)
     write_split(split, cfg["dataset"]["split_file"], exclusive=True)
+    return split
+
+
+def make_inner_split(config: dict) -> dict[str, list[dict]]:
+    """Split the task 3 train tracks once into inner_fit and inner_holdout, per run, for choices made on train only."""
+    settings = config["predictor_finetune"]
+    train = read_split(config["recovery_data"]["split_file"])["train"]
+    split = hold_out_tracks(train, {"inner_holdout": settings["inner_holdout_per_run"]}, "inner_fit", config["random_state"])
+    write_split(split, settings["inner_split_file"], exclusive=True)
     return split
 
 

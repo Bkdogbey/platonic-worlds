@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections import defaultdict
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import torch
 
@@ -186,6 +186,12 @@ def constant_margins(train_offset: torch.Tensor, eval_offset: torch.Tensor, targ
     """Margins [trials, horizon] of a head that always outputs the train mean of its target."""
     mean = head_target(train_offset, target, config).mean().item()
     return head_margin(torch.full_like(eval_offset, mean), target, config)
+
+
+def mode_codes(trials: list[dict]) -> torch.Tensor:
+    """An integer per trial for its collection mode (run), for comparisons within a mode."""
+    runs = sorted({trial["run"] for trial in trials})
+    return torch.tensor([runs.index(trial["run"]) for trial in trials])
 
 
 def group_masks(trials: list[dict], field: str) -> dict[str, torch.Tensor]:
@@ -442,12 +448,17 @@ def seed_summary(matrix: dict, config: dict) -> dict:
     return summary
 
 
+def batched_within_group_auroc(settled: torch.Tensor, scores: torch.Tensor, groups: torch.Tensor) -> torch.Tensor:
+    """AUROC of each score set in scores [sets, trials], over settled-failed pairs from the same group only, ties half."""
+    pairs = (groups[:, None] == groups[None, :]) & settled[:, None] & ~settled[None, :]
+    wins = ((scores[:, :, None] > scores[:, None, :]) & pairs).sum(dim=(1, 2))
+    ties = ((scores[:, :, None] == scores[:, None, :]) & pairs).sum(dim=(1, 2))
+    return (wins + 0.5 * ties) / pairs.sum()
+
+
 def within_group_auroc(settled: torch.Tensor, score: torch.Tensor, groups: torch.Tensor) -> float:
     """AUROC over settled-failed pairs from the same group only, every eligible pair weighted equally, ties half."""
-    pairs = (groups[:, None] == groups[None, :]) & settled[:, None] & ~settled[None, :]
-    wins = ((score[:, None] > score[None, :]) & pairs).sum()
-    ties = ((score[:, None] == score[None, :]) & pairs).sum()
-    return ((wins + 0.5 * ties) / pairs.sum()).item()
+    return batched_within_group_auroc(settled, score[None], groups)[0].item()
 
 
 def auroc(settled: torch.Tensor, score: torch.Tensor) -> float:
@@ -465,16 +476,37 @@ def seed_auroc_interval(
 ) -> dict:
     """Mean over seeds of within-group AUROC of after, or of after minus before; each resample averages the seeds."""
 
+    def metric(scores: torch.Tensor, indices: torch.Tensor) -> float:
+        return within_group_auroc(settled[indices], scores[indices], groups[indices])
+
+    return seed_metric_interval(metric, after, len(settled), samples, level, before)
+
+
+def seed_metric_interval(
+    metric: Callable[[Any, torch.Tensor], float],
+    after: list,
+    trials: int,
+    samples: list[torch.Tensor] | None,
+    level: float,
+    before: list | None = None,
+) -> dict:
+    """Mean of metric(scores, indices) over the score sets in after, or of after minus before paired by position.
+
+    A score set is whatever metric reads: one score tensor, a stack of them, or a pair of stacks.
+
+    Each resample averages every pair, so the interval reflects the tracks, with seeds and readers averaged inside it.
+    """
+
     def statistic(indices: torch.Tensor) -> float:
         values = []
-        for seed, scores in enumerate(after):
-            value = within_group_auroc(settled[indices], scores[indices], groups[indices])
+        for position, scores in enumerate(after):
+            value = metric(scores, indices)
             if before is not None:
-                value -= within_group_auroc(settled[indices], before[seed][indices], groups[indices])
+                value -= metric(before[position], indices)
             values.append(value)
         return sum(values) / len(values)
 
-    return paired_interval(statistic, len(settled), samples, level)
+    return paired_interval(statistic, trials, samples, level)
 
 
 def score_distribution(true_score: torch.Tensor, predicted_score: torch.Tensor, quantiles: list[float]) -> dict:

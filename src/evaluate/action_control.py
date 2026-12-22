@@ -1,6 +1,8 @@
 """Task 9A: does the frozen rollout's recovery forecast depend on the actions actually taken?"""
 
 import json
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import torch
@@ -16,6 +18,7 @@ from evaluate.readout_matrix import (
     map_chunks,
     group_masks,
     margin_score,
+    mode_codes,
     paired_interval,
     read_margins,
     seed_auroc_interval,
@@ -141,35 +144,44 @@ def head_scores(
     return scores
 
 
+def pair_distance(first: torch.Tensor, second: torch.Tensor) -> list[float]:
+    """Mean distance between paired latents [trials, horizon, dim], per horizon step."""
+    return (first - second).norm(dim=-1).mean(dim=0).tolist()
+
+
 def latent_shift(original: torch.Tensor, swapped: torch.Tensor, permutation: torch.Tensor) -> dict[str, list[float]]:
     """Per horizon step, mean distance: swapped to own rollout, swapped to donor's rollout, own to donor's rollout."""
     donor = original[permutation]
     return {
-        "swapped_to_own": (swapped - original).norm(dim=-1).mean(dim=0).tolist(),
-        "swapped_to_donor": (swapped - donor).norm(dim=-1).mean(dim=0).tolist(),
-        "own_to_donor": (donor - original).norm(dim=-1).mean(dim=0).tolist(),
+        "swapped_to_own": pair_distance(swapped, original),
+        "swapped_to_donor": pair_distance(swapped, donor),
+        "own_to_donor": pair_distance(donor, original),
     }
 
 
 def action_conditions(
-    config: dict, model: ConvJEPA, inputs: dict[str, torch.Tensor], heads: dict, trials: list[dict], device: torch.device
+    config: dict, model: ConvJEPA, inputs: dict[str, torch.Tensor], score: Callable[[torch.Tensor], dict],
+    trials: list[dict], device: torch.device,
 ) -> dict:
-    """Head scores under the original actions, action_control.permutations within-mode swaps and the repeated start."""
-    size, cpu = config["readout_matrix"]["chunk_trials"], torch.device("cpu")
+    """Scores under the original actions, action_control.permutations within-mode swaps and the repeated start.
+
+    score maps rolled-out embeddings [trials, horizon, dim] to the readers' predicted robustness.
+    """
+    size = config["readout_matrix"]["chunk_trials"]
     original = roll_out(model, inputs["start"], inputs["actions"], size, device)
     generator = torch.Generator().manual_seed(config["random_state"])
     swapped_scores, shifts, permutations = [], [], []
     for _ in range(config["action_control"]["permutations"]):
         permutation = mode_derangement(trials, generator)
         swapped = roll_out(model, inputs["start"], inputs["actions"][permutation], size, device)
-        swapped_scores.append(head_scores(heads, swapped, config, cpu))
+        swapped_scores.append(score(swapped))
         shifts.append(latent_shift(original, swapped, permutation))
         permutations.append(permutation)
     repeated = inputs["start"][:, None].expand(-1, original.shape[1], -1)  # the start latent at every future step
     return {
-        "original": head_scores(heads, original, config, cpu),
+        "original": score(original),
         "swapped": swapped_scores,
-        "repeated_start": head_scores(heads, repeated, config, cpu),
+        "repeated_start": score(repeated),
         "latent_shift": shifts,
         "permutations": permutations,
     }
@@ -237,8 +249,7 @@ def summarize_split(
 ) -> dict:
     """Per fitted source and condition: score, error and ranking shifts; swap convergence; latent distances."""
     true = margin_score(config["task"]["center"] - embedded["offset"].abs(), config)
-    runs = sorted({trial["run"] for trial in trials})
-    modes = torch.tensor([runs.index(trial["run"]) for trial in trials])
+    modes = mode_codes(trials)
     masks, level = group_masks(trials, "run"), config["readout_matrix"]["bootstrap"]["level"]
     summary = {"latent": latent_summary(outputs["latent_shift"], embedded["recorded"], outputs["permutations"])}
     for fitted in SOURCES:
@@ -273,7 +284,8 @@ def run_action_control(config: dict) -> dict:
         samples = None
         if split == settings["eval_split"]:
             samples = track_resamples(trials, settings["bootstrap"]["resamples"], config["random_state"])
-        outputs = action_conditions(config, model, saved["inputs"][split], heads, trials, device)
+        score = partial(head_scores, heads, config=config, device=torch.device("cpu"))
+        outputs = action_conditions(config, model, saved["inputs"][split], score, trials, device)
         results[split] = summarize_split(config, outputs, cache["embeddings"][split], trials, samples)
         save_results(results_file, split, results[split])
     return results

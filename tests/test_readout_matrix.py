@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from evaluate.readout_matrix import (
+    batched_within_group_auroc,
     auroc,
     constant_margins,
     evaluate_cell,
@@ -113,3 +114,12 @@ def test_seed_auroc_interval_averages_seeds() -> None:
     groups = torch.zeros(6, dtype=torch.long)
     result = seed_auroc_interval(settled, [perfect, reversed_], groups, track_resamples(TRIALS, 20, 0), 0.95)
     assert result["estimate"] == 0.5
+
+
+def test_batched_within_group_auroc_matches_each_set_scored_alone() -> None:
+    generator = torch.Generator().manual_seed(0)
+    settled = torch.rand(30, generator=generator) > 0.5
+    groups = torch.randint(3, (30,), generator=generator)
+    scores = torch.randint(5, (7, 30), generator=generator).float()  # small integers, so ties occur
+    batched = batched_within_group_auroc(settled, scores, groups)
+    assert batched.tolist() == [within_group_auroc(settled, score, groups) for score in scores]

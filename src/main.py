@@ -1,11 +1,13 @@
 from pathlib import Path
 from types import SimpleNamespace
 
-from dataset.torch_dataset import get_car_racing_dataloaders, make_recovery_split
+from dataset.torch_dataset import get_car_racing_dataloaders, make_inner_split, make_recovery_split
 from dataset.trials import cut_recovery_data, format_counts
 from env.collect import collect_dataset, recovery_run_args
 from evaluate.action_control import extract_rollout_inputs, run_action_control
 from evaluate.compare import compare_scores
+from evaluate.finetune_actions import action_intervals, extract_action_scores
+from evaluate.finetune_comparison import compare_conditions, evaluate_comparison
 from evaluate.readout_matrix import check_readout_inputs, fit_readout_matrix, summarize_readout_matrix
 from env.preview_episode import load_episode, play_episode
 from trainers.conv_jepa import train_conv_jepa, train_world_model
@@ -13,6 +15,13 @@ from trainers.dynamics_trainer import format_results, run_dynamics_experiment, t
 from trainers.encoder_trainer import run_encoder_training
 from trainers.invariance_eval import run_invariance_experiment
 from trainers.joint_trainer import run_joint_experiment
+from trainers.predictor_finetune import (
+    gradient_contributions,
+    measure_gradient_scales,
+    record_weight_choice,
+    run_selection_stage,
+    train_comparison,
+)
 from trainers.readout import train_readout
 from trainers.temporal_gradient import check_temporal_gradient
 from trainers.transfer_eval import format_adaptation, format_transfer, run_adaptation_experiment, run_transfer_experiment
@@ -80,6 +89,55 @@ with skip_run("skip", "run_action_control") as check, check():
 with skip_run("skip", "check_temporal_gradient") as check, check():
     # Task 9A: temporal loss alone, backward through the frozen heads, no optimizer step; saved to action_control.results_file
     check_temporal_gradient(config)
+
+with skip_run("skip", "make_inner_split") as check, check():
+    # Task 9B, run once: task 3 train tracks into inner_fit and inner_holdout per run; refuses to replace the file
+    make_inner_split(config)
+
+with skip_run("skip", "measure_gradient_scales") as check, check():
+    # Task 9B: each loss term's gradient norm at the task 4 weights, inner_fit only; saved to predictor_finetune.results_file
+    measure_gradient_scales(config)
+
+
+with skip_run("skip", "select_finetune_lr") as check, check():
+    # Task 9B: JEPA-only runs at every lr_grid rate on inner_fit, scored on inner_holdout; saved under selection_lr
+    run_selection_stage(config, "lr")
+
+
+with skip_run("skip", "select_finetune_weights") as check, check():
+    # Task 9B: each auxiliary weight alone at predictor_finetune.lr on inner_fit, scored on inner_holdout; the choice is saved
+    run_selection_stage(config, "weights")
+    record_weight_choice(config)
+
+
+with skip_run("skip", "train_comparison") as check, check():
+    # Task 9B: jepa, margin, robustness and both on all train trials, five seeds each; final weights to predictor_finetune.comparison_dir
+    train_comparison(config)
+
+
+with skip_run("skip", "comparison_gradients") as check, check():
+    # Task 9B: each weighted objective's share of the update at the task 4 and final weights, fixed train batches
+    gradient_contributions(config)
+
+
+with skip_run("skip", "evaluate_comparison") as check, check():
+    # Task 9B: task 4 and every comparison run on val, through task 8's heads and a fresh head per predictor
+    evaluate_comparison(config)
+
+
+with skip_run("skip", "compare_conditions") as check, check():
+    # Task 9B: paired track-resampled differences between the conditions on val, per reader group
+    compare_conditions(config)
+
+
+with skip_run("skip", "extract_action_scores") as check, check():
+    # Task 9B: task 9A's within-mode action swaps and repeated start on task 4 and every fine-tuned predictor, val
+    extract_action_scores(config)
+
+
+with skip_run("skip", "action_intervals") as check, check():
+    # Task 9B: track intervals of the swap and repeated-start effects per condition, and differences in swap effect
+    action_intervals(config)
 
 
 with skip_run("skip", "car_racing_dataloaders") as check, check():

@@ -190,3 +190,33 @@ action_control:
 temporal_gradient:
   batches: 4 # train batches, drawn with random_state; each must contain settled and failed trials
   batch_trials: 64 # trials per batch
+
+# Recovery study predictor fine-tuning (task 9B) --------------------------
+# Only the predictor and action embedding of the frozen task 4 model learn, on the cached train exit trials.
+predictor_finetune:
+  inner_holdout_per_run: 7 # train tracks per run held out for choices made on train only, like val's 7 per run
+  inner_split_file: 'results/stl_recovery/task9b_inner_split.json' # written once; refuses to be replaced
+  inner_readout_file: 'checkpoints/stl_recovery/task9b_inner_readout.pt' # task 8 recorded seed head's recipe on inner_fit only; for choices on train
+  results_file: 'results/stl_recovery/task9b_predictor_finetune.json' # gradient scales, selection and comparison, one section each
+  batch_trials: 64 # trials per update and per gradient-scale batch
+  scale_batches: 10 # inner_fit batches for measuring each loss term's gradient norm before choosing weights
+  snapshot_updates: [250, 500, 1000, 2000] # update counts at which the predictor is kept; the largest is the common budget, the rest are learning curves
+  jepa_weight: 1.0 # weight of the JEPA term in every setting
+  lr_grid: [3.0e-4, 1.0e-4, 3.0e-5, 1.0e-5] # fine-tuning rates tried with JEPA only, before any weight; task 4 ended its cosine schedule at 0
+  lr: 3.0e-5 # chosen from selection_lr: 1e-4 had the lowest holdout error at the budget by 0.002 but spiked above task 4 mid-run; 3e-5 never did
+  chosen_weights: # from selection_choice; margin sits at its grid edge and was kept without widening; both reuses the pair untuned
+    margin: 10.0
+    robustness: 1.0
+  comparison_dir: 'checkpoints/stl_recovery/task9b_predictors' # final predictor and action-embedding weights of each comparison run; never overwritten
+  val_scores_file: 'checkpoints/stl_recovery/task9b_val_scores.pt' # per-trial val robustness of every predictor and reader, for the paired bootstrap; never overwritten
+  action_scores_file: 'checkpoints/stl_recovery/task9b_action_scores.pt' # per-trial val scores under task 9A's action swaps and repeated start, per predictor and reader; never overwritten
+  comparisons: # after minus before on val, paired by seed and reader over the same track resamples; the first is the primary
+    - [both, margin]
+    - [robustness, margin]
+    - [margin, jepa]
+    - [robustness, jepa]
+    - [both, jepa]
+    - [jepa, task4]
+  weight_grid: # auxiliary weights tried one term at a time on inner_holdout; the chosen pair is reused unchanged in +both
+    margin: [0.1, 1.0, 10.0]
+    robustness: [0.1, 1.0, 10.0]

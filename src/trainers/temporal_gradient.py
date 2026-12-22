@@ -9,15 +9,9 @@ from evaluate.readout_matrix import margin_score, weights_digest
 from stl.score import reach_hold_step
 from models.readout import Readout
 from trainers.conv_jepa import ConvJEPA
+from trainers.predictor_finetune import head_rollout, robustness_loss, unfreeze_dynamics
 from trainers.readout import load_world_model
 from utils import save_results
-
-
-def unfreeze_dynamics(model: ConvJEPA) -> ConvJEPA:
-    """Let gradients reach the predictor and action embedding only; encoder, teacher and heads stay frozen."""
-    model.pred.requires_grad_(True)
-    model.act_embed.requires_grad_(True)
-    return model
 
 
 def sample_batch(settled: torch.Tensor, size: int, generator: torch.Generator) -> torch.Tensor:
@@ -26,17 +20,6 @@ def sample_batch(settled: torch.Tensor, size: int, generator: torch.Generator) -
     if settled[batch].all() or not settled[batch].any():
         raise ValueError("A gradient batch needs both settled and failed trials")
     return batch
-
-
-def temporal_loss(
-    model: ConvJEPA, head: Readout, start: torch.Tensor, actions: torch.Tensor, true_score: torch.Tensor, config: dict
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """L1 between the robustness of the head's margins on the rollout and the true robustness; and the rollout, margins."""
-    rolled = model.rollout(start, actions)
-    rolled.retain_grad()
-    margins = head(rolled.flatten(0, 1)).view(rolled.shape[:2])
-    loss = (margin_score(margins, config) - true_score).abs().mean()
-    return loss, rolled, margins
 
 
 def gradient_report(model: ConvJEPA, head: Readout, rolled: torch.Tensor, margins: torch.Tensor, config: dict) -> dict:
@@ -82,7 +65,9 @@ def check_temporal_gradient(config: dict) -> dict:
         batch = sample_batch((true >= 0).cpu(), settings["batch_trials"], generator).to(device)
         for fitted, head in heads.items():
             model.zero_grad(set_to_none=True)
-            loss, rolled, margins = temporal_loss(model, head, inputs["start"][batch], inputs["actions"][batch], true[batch], config)
+            rolled, margins = head_rollout(model, head, inputs["start"][batch], inputs["actions"][batch])
+            rolled.retain_grad()  # so the report can see which future steps got a gradient
+            loss = robustness_loss(margins, true[batch], config)
             loss.backward()
             reports[fitted].append({"loss": loss.item(), "settled": int((true[batch] >= 0).sum()), **gradient_report(model, head, rolled, margins, config)})
     after = {"model": weights_digest(model), **{fitted: weights_digest(head) for fitted, head in heads.items()}}
