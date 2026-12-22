@@ -27,8 +27,7 @@ from evaluate.readout_matrix import (
     within_group_auroc,
 )
 from models.readout import Readout
-from trainers.conv_jepa import ConvJEPA, world_model_config
-from trainers.readout import load_world_model
+from trainers.conv_jepa import ConvJEPA, load_world_model, world_model_config
 from utils import save_results
 
 
@@ -68,9 +67,9 @@ def extract_rollout_inputs(config: dict) -> dict:
     cfg = recovery_config(config)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = load_world_model(config).to(device)
+    embed = partial(rollout_inputs, model, device=device)
     inputs, checks = {}, {}
     for split, trials in cache["trials"].items():
-        embed = lambda windows: rollout_inputs(model, windows, device)
         inputs[split] = map_chunks(trials, cfg, ("start", "actions"), embed)
         imagined = cache["embeddings"][split]["imagined"]
         checks[split] = rollout_matches_cache(model, inputs[split], imagined, cfg["readout_matrix"]["chunk_trials"], device)
@@ -232,7 +231,10 @@ def ranking_shift(
 
 def latent_summary(shifts: list[dict], recorded: torch.Tensor, permutations: list[torch.Tensor]) -> dict[str, list[float]]:
     """Per horizon step, distances averaged over swaps, and the recorded embeddings' own-to-donor distance as a control."""
-    summary = {key: torch.tensor([shift[key] for shift in shifts]).mean(dim=0).tolist() for key in shifts[0]}
+    summary = {}
+    for key in shifts[0]:
+        per_swap = torch.tensor([shift[key] for shift in shifts])  # [swaps, horizon]
+        summary[key] = per_swap.mean(dim=0).tolist()
     control = [(recorded[permutation] - recorded).norm(dim=-1).mean(dim=0) for permutation in permutations]
     summary["recorded_own_to_donor"] = torch.stack(control).mean(dim=0).tolist()
     return summary

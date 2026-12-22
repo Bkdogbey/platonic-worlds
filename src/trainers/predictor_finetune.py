@@ -10,8 +10,8 @@ from evaluate.action_control import load_heads, roll_out
 from evaluate.finetune_eval import apply_dynamics_state, evaluate_snapshot
 from evaluate.readout_matrix import file_digest, head_target, margin_score, save_head, weights_digest
 from models.readout import Readout
-from trainers.conv_jepa import ConvJEPA, world_model_config
-from trainers.readout import fit_readout, load_world_model
+from trainers.conv_jepa import ConvJEPA, load_world_model, world_model_config
+from trainers.readout import fit_readout
 from utils import save_results
 
 
@@ -176,7 +176,10 @@ def fixed_batches(tensors: dict[str, torch.Tensor], config: dict, device: torch.
 
 def mean_measures(measures: list[dict[str, float]]) -> dict[str, float]:
     """The mean of every measure over batches."""
-    return {key: sum(measure[key] for measure in measures) / len(measures) for key in measures[0]}
+    means = {}
+    for key in measures[0]:
+        means[key] = sum(measure[key] for measure in measures) / len(measures)
+    return means
 
 def measure_gradient_scales(config: dict) -> dict:
     """At the task 4 weights, on inner_fit batches: each term's gradient norm and value, through the inner-fit readout."""
@@ -277,10 +280,10 @@ def dynamics_optimizer(model: ConvJEPA, config: dict, lr: float) -> torch.optim.
 
 def dynamics_state(model: ConvJEPA) -> dict[str, dict[str, torch.Tensor]]:
     """A CPU copy of the predictor and action embedding weights."""
-    return {
-        name: {key: value.detach().cpu().clone() for key, value in module.state_dict().items()}
-        for name, module in (("pred", model.pred), ("act_embed", model.act_embed))
-    }
+    state = {}
+    for name, module in (("pred", model.pred), ("act_embed", model.act_embed)):
+        state[name] = {key: value.detach().cpu().clone() for key, value in module.state_dict().items()}
+    return state
 
 
 def train_step(

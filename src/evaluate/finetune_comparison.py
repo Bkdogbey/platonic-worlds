@@ -16,7 +16,7 @@ from evaluate.readout_matrix import (
     track_resamples,
 )
 from models.readout import Readout
-from trainers.conv_jepa import ConvJEPA
+from trainers.conv_jepa import ConvJEPA, load_world_model
 from trainers.predictor_finetune import (
     dynamics_state,
     fresh_readout,
@@ -24,7 +24,6 @@ from trainers.predictor_finetune import (
     save_new_state,
     trial_tensors,
 )
-from trainers.readout import load_world_model
 from utils import save_results
 
 BASELINE = "task4"  # the unmodified task 4 predictor: one predictor, no seeds
@@ -96,6 +95,16 @@ def load_val_scores(config: dict) -> tuple[dict, list[int]]:
     return cache, seeds
 
 
+def compared_settings(pairs: list[list[str]]) -> list[str]:
+    """Every setting named in the comparison pairs, once each, in order of first appearance."""
+    settings = []
+    for pair in pairs:
+        for setting in pair:
+            if setting not in settings:
+                settings.append(setting)
+    return settings
+
+
 def compare_conditions(config: dict) -> dict:
     """Each setting's level and each configured difference, per reader group, over one shared set of track resamples."""
     cache, seeds = load_val_scores(config)
@@ -103,7 +112,7 @@ def compare_conditions(config: dict) -> dict:
     samples = track_resamples(cache["trials"], bootstrap["resamples"], config["random_state"])
     modes = mode_codes(cache["trials"])
     pairs = config["predictor_finetune"]["comparisons"]
-    settings = list(dict.fromkeys(setting for pair in pairs for setting in pair))
+    settings = compared_settings(pairs)
     levels, differences = {}, {}
     for group, readers in reader_groups(config).items():
         levels[group] = {}

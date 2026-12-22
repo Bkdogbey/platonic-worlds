@@ -13,8 +13,8 @@ from dataset.trials import check_against_split, check_trial_keys, load_trial_win
 from evaluate.compare import embed_trials, trial_records
 from models.readout import Readout
 from stl.score import reach_hold_score
-from trainers.conv_jepa import ConvJEPA, world_model_config
-from trainers.readout import fit_readout, load_readout, load_world_model
+from trainers.conv_jepa import ConvJEPA, load_world_model, world_model_config
+from trainers.readout import fit_readout, load_readout
 from utils import save_results
 
 SOURCES = ("recorded", "imagined")  # the two kinds of embedding a head is fitted on and read from
@@ -123,7 +123,10 @@ def saved_task6_scores(config: dict, trials: list[dict], split: str) -> dict[str
         rows = json.load(rows_file)[split]
     by_key = {(row["run"], row["seed"], row["exit_step"]): row for row in rows}
     ordered = [by_key[(trial["run"], trial["seed"], trial["exit_step"])] for trial in trials]
-    return {name: torch.tensor([row[name] for row in ordered]) for name in ("score_a", "score_b", "score_c")}
+    scores = {}
+    for name in ("score_a", "score_b", "score_c"):
+        scores[name] = torch.tensor([row[name] for row in ordered])
+    return scores
 
 
 def historical_baseline(config: dict, cache: dict) -> dict:
@@ -197,7 +200,10 @@ def mode_codes(trials: list[dict]) -> torch.Tensor:
 def group_masks(trials: list[dict], field: str) -> dict[str, torch.Tensor]:
     """A boolean mask over trials for each value of field, such as run or outcome."""
     values = sorted({trial[field] for trial in trials})
-    return {value: torch.tensor([trial[field] == value for trial in trials]) for value in values}
+    masks = {}
+    for value in values:
+        masks[value] = torch.tensor([trial[field] == value for trial in trials])
+    return masks
 
 
 def score_metrics(true_score: torch.Tensor, predicted_score: torch.Tensor) -> dict:
@@ -423,12 +429,20 @@ def interval_tally(intervals: list[dict]) -> dict:
     }
 
 
+def metric_summaries(entries: list[dict], metrics: tuple[str, ...], summarize: Callable[[list], dict]) -> dict:
+    """Per metric: summarize applied to that metric's value in every entry, one entry per seed."""
+    summaries = {}
+    for metric in metrics:
+        summaries[metric] = summarize([entry[metric] for entry in entries])
+    return summaries
+
+
 def target_seed_summary(runs: list[dict], target: str) -> dict:
     """One target over seeds: every cell metric's spread, and the tally of the primary change."""
     cells = {}
     for cell in runs[0][target]["cells"]:
-        cells[cell] = {metric: spread([run[target]["cells"][cell][metric] for run in runs]) for metric in CELL_METRICS}
-    primary = {metric: interval_tally([run[target][PRIMARY][metric] for run in runs]) for metric in CHANGE_METRICS}
+        cells[cell] = metric_summaries([run[target]["cells"][cell] for run in runs], CELL_METRICS, spread)
+    primary = metric_summaries([run[target][PRIMARY] for run in runs], CHANGE_METRICS, interval_tally)
     return {"cells": cells, PRIMARY: primary}
 
 
@@ -443,7 +457,7 @@ def seed_summary(matrix: dict, config: dict) -> dict:
         part = {target: target_seed_summary(runs, target) for target in settings["targets"]}
         part[change] = {}
         for cell in runs[0][change]:
-            part[change][cell] = {metric: interval_tally([run[change][cell][metric] for run in runs]) for metric in CHANGE_METRICS}
+            part[change][cell] = metric_summaries([run[change][cell] for run in runs], CHANGE_METRICS, interval_tally)
         summary[f"noise{noise}"] = part
     return summary
 

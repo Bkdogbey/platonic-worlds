@@ -8,6 +8,7 @@ import torch
 from evaluate.action_control import roll_out
 from evaluate.finetune_actions import batched_metrics, effect_change, stack_intervals
 from evaluate.finetune_comparison import (
+    compared_settings,
     comparison_predictors,
     fresh_hashes,
     load_checked_cache,
@@ -22,9 +23,8 @@ from evaluate.finetune_eval import apply_dynamics_state, read_traces
 from evaluate.readout_matrix import group_masks, margin_score, mode_codes, track_resamples
 from models.readout import Readout
 from stl.score import reach_hold_step
-from trainers.conv_jepa import ConvJEPA
+from trainers.conv_jepa import ConvJEPA, load_world_model
 from trainers.predictor_finetune import save_new_state, trial_tensors
-from trainers.readout import load_world_model
 from utils import save_results
 
 
@@ -160,7 +160,7 @@ def analysis_inputs(config: dict, device: torch.device) -> dict:
         "samples": [indices.to(device) for indices in track_resamples(trials, bootstrap["resamples"], config["random_state"])],
         "bootstrap": bootstrap,
         "pairs": pairs,
-        "names": list(dict.fromkeys(setting for pair in pairs for setting in pair)),
+        "names": compared_settings(pairs),
     }
 
 

@@ -220,6 +220,16 @@ class ConvJEPA(pl.LightningModule):
         return {"optimizer": optimizer, "lr_scheduler": schedule}
 
 
+def load_world_model(config: dict) -> ConvJEPA:
+    """The task 4 world model with its saved weights, frozen."""
+    cfg = world_model_config(config)
+    model = ConvJEPA(cfg)
+    # weights_only=False: a Lightning checkpoint also stores callback and loop state; the file is our own
+    checkpoint = torch.load(cfg["conv_jepa_checkpoint"], map_location="cpu", weights_only=False)
+    model.load_state_dict(checkpoint["state_dict"])
+    return model.eval().requires_grad_(False)
+
+
 def train_conv_jepa(config: dict, loaders: dict) -> dict[str, float]:
     """Train ConvJEPA on the train loader and validate on the val loader; return the kept model's metrics.
 

@@ -8,6 +8,7 @@ import torch
 
 from evaluate.action_control import action_conditions, latent_summary
 from evaluate.finetune_comparison import (
+    compared_settings,
     comparison_predictors,
     fresh_hashes,
     load_checked_cache,
@@ -26,9 +27,8 @@ from evaluate.readout_matrix import (
     track_resamples,
 )
 from models.readout import Readout
-from trainers.conv_jepa import ConvJEPA
+from trainers.conv_jepa import ConvJEPA, load_world_model
 from trainers.predictor_finetune import save_new_state, trial_tensors
-from trainers.readout import load_world_model
 from utils import save_results
 
 
@@ -141,7 +141,7 @@ def action_intervals(config: dict) -> dict:
     metrics = batched_metrics(cache["true"].to(device), mode_codes(cache["trials"]).to(device))
     changes = {name: effect_change(metric) for name, metric in metrics.items()}
     pairs = config["predictor_finetune"]["comparisons"]
-    settings = list(dict.fromkeys(setting for pair in pairs for setting in pair))
+    settings = compared_settings(pairs)
     trials, level = len(cache["trials"]), bootstrap["level"]
     effects, differences = {}, {}
     for group, readers in reader_groups(config).items():

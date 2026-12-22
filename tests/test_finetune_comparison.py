@@ -2,7 +2,12 @@
 
 import torch
 
-from evaluate.finetune_comparison import compare_pair, paired_scores, predictor_name, reader_groups
+from evaluate.finetune_comparison import compare_pair, compared_settings, paired_scores, predictor_name, reader_groups
+
+
+def test_compared_settings_lists_each_setting_once_in_first_seen_order() -> None:
+    pairs = [["both", "margin"], ["robustness", "margin"], ["margin", "jepa"], ["both", "jepa"]]
+    assert compared_settings(pairs) == ["both", "margin", "robustness", "jepa"]
 
 
 def test_predictor_name_gives_the_baseline_no_seed() -> None:

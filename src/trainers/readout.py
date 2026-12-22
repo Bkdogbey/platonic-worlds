@@ -8,7 +8,7 @@ from torch.utils.data import DataLoader
 from dataset.torch_dataset import recovery_loaders
 from dataset.trials import OFFSET
 from models.readout import Readout
-from trainers.conv_jepa import ConvJEPA, world_model_config
+from trainers.conv_jepa import ConvJEPA, load_world_model
 from utils import save_results
 
 
@@ -16,16 +16,6 @@ def frame_stack_config(config: dict) -> dict:
     """The config with recovery windows as long as the encoder's input, so each window is one frame stack."""
     data = {**config["recovery_data"], "window_length": config["conv_jepa_frames"]}
     return {**config, "recovery_data": data}
-
-
-def load_world_model(config: dict) -> ConvJEPA:
-    """The task 4 world model with its saved weights, frozen."""
-    cfg = world_model_config(config)
-    model = ConvJEPA(cfg)
-    # weights_only=False: a Lightning checkpoint also stores callback and loop state; the file is our own
-    checkpoint = torch.load(cfg["conv_jepa_checkpoint"], map_location="cpu", weights_only=False)
-    model.load_state_dict(checkpoint["state_dict"])
-    return model.eval().requires_grad_(False)
 
 
 def embed_windows(

@@ -9,8 +9,8 @@ from dataset.torch_dataset import read_split, recovery_config
 from dataset.trials import OFFSET, list_trials, load_trial_windows
 from models.readout import Readout
 from stl.score import deciding_step, settle_score
-from trainers.conv_jepa import ConvJEPA
-from trainers.readout import load_readout, load_world_model
+from trainers.conv_jepa import ConvJEPA, load_world_model
+from trainers.readout import load_readout
 from utils import save_results
 
 

@@ -8,9 +8,8 @@ from evaluate.action_control import load_heads
 from evaluate.readout_matrix import margin_score, weights_digest
 from stl.score import reach_hold_step
 from models.readout import Readout
-from trainers.conv_jepa import ConvJEPA
+from trainers.conv_jepa import ConvJEPA, load_world_model
 from trainers.predictor_finetune import head_rollout, robustness_loss, unfreeze_dynamics
-from trainers.readout import load_world_model
 from utils import save_results
 
 
@@ -22,12 +21,21 @@ def sample_batch(settled: torch.Tensor, size: int, generator: torch.Generator) -
     return batch
 
 
+def no_gradients(modules: list[torch.nn.Module]) -> bool:
+    """Whether no parameter of any of the modules received a gradient."""
+    for module in modules:
+        for parameter in module.parameters():
+            if parameter.grad is not None:
+                return False
+    return True
+
+
 def gradient_report(model: ConvJEPA, head: Readout, rolled: torch.Tensor, margins: torch.Tensor, config: dict) -> dict:
     """Gradient norms of the predictor and action embedding, and which trials and future steps got a gradient."""
-    norms = {
-        name: torch.cat([p.grad.flatten() for p in module.parameters()]).norm().item()
-        for name, module in (("pred", model.pred), ("act_embed", model.act_embed))
-    }
+    norms = {}
+    for name, module in (("pred", model.pred), ("act_embed", model.act_embed)):
+        gradient = torch.cat([parameter.grad.flatten() for parameter in module.parameters()])
+        norms[name] = gradient.norm().item()
     reached = rolled.grad.abs().sum(dim=-1) > 0  # [trials, horizon]: did this step's latent get a gradient
     deciding = torch.nn.functional.one_hot(reach_hold_index(margins.detach(), config), margins.shape[1]).bool()
     frozen = [model.encoder, model.target, model.constraint_head, head]
@@ -38,7 +46,7 @@ def gradient_report(model: ConvJEPA, head: Readout, rolled: torch.Tensor, margin
         "steps_per_trial": reached.sum(dim=1).unique().tolist(),
         "gradient_at_deciding_step": torch.equal(reached, deciding),
         "steps_hit": reached.sum(dim=0).tolist(),  # per future step 1..horizon, trials whose latent got a gradient
-        "frozen_grads_none": all(p.grad is None for module in frozen for p in module.parameters()),
+        "frozen_grads_none": no_gradients(frozen),
     }
 
 

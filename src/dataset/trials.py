@@ -108,7 +108,10 @@ def load_trial_windows(trials: list[dict], config: dict) -> dict[str, torch.Tens
             samples, loaded = read_track(trial["path"], images=True), trial["path"]
         start = trial["exit_step"] - (context - 1)
         pieces.append(window_to_tensors(samples[start : start + length], preprocessor))
-    return {key: torch.stack([piece[key] for piece in pieces]) for key in pieces[0]}
+    windows = {}
+    for key in pieces[0]:
+        windows[key] = torch.stack([piece[key] for piece in pieces])  # [trials, ...]
+    return windows
 
 
 def count_outcomes(trials: list[dict]) -> dict[str, dict]:
