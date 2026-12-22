@@ -22,6 +22,7 @@ from env.preview_episode import load_episode, play_episode
 from trainers.conv_jepa import train_conv_jepa, train_world_model
 from trainers.dynamics_trainer import format_results, run_dynamics_experiment, train_final_dynamics
 from trainers.encoder_trainer import run_encoder_training
+from trainers.image_diagnostic import run_image_diagnostic
 from trainers.invariance_eval import run_invariance_experiment
 from trainers.joint_trainer import run_joint_experiment
 from trainers.predictor_finetune import (
@@ -235,6 +236,13 @@ with skip_run("skip", "transfer_intervals") as check, check():
 with skip_run("skip", "requirement_timing") as check, check():
     # Task 10A: deciding-step match and distance under each evaluated deadline and hold, with paired differences
     requirement_timing(config)
+
+
+# --- Task 11: real-image margin diagnostic -------------------------------------------------------
+
+
+with skip_run("skip", "image_diagnostic") as check, check():
+    run_image_diagnostic(config)
 
 
 # --- Earlier experiments, on main before this study -----------------------------------------------

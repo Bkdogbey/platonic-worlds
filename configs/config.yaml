@@ -241,3 +241,18 @@ temporal_generalization:
     baseline: margin
     alternative: both # primary comparison
     secondary: robustness # secondary comparison, same baseline
+
+# Task 11: real-image margin diagnostic on the original train and validation exits.
+image_diagnostic:
+  replay: false # use the original tars. Set true to regenerate train and val from the saved seeds
+  architectures: [resnet, small]
+  pool: flatten
+  batch_size: 32
+  epochs: 2
+  lr: 0.0003
+  weight_decay: 0.0001
+  cpu_bfloat16: true
+  log_every: 100
+  boundary_band: 0.5
+  checkpoint_dir: 'checkpoints/stl_recovery/task11_images'
+  results_file: 'results/stl_recovery/task11_images.json'
