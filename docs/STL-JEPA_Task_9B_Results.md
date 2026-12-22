@@ -4,7 +4,7 @@ Results of Task 9B on branch `stl-jepa/core`, commit `f7e2005`. Every number bel
 
 ## Answer
 
-**Margin and robustness losses make the rollouts easier for the recorded-latent heads to read. They do not make the rollouts carry more information about whether the car recovers.**
+**Margin and robustness losses make the rollouts easier for the recorded-latent heads to read. There is no evidence that they make the rollouts carry more information about whether the car recovers.**
 
 - Against JEPA-only fine-tuning, every auxiliary condition lowers robustness error under heads it was never trained against, by 0.19 to 0.24.
 - Heads fitted fresh on each predictor's own rollouts rank trials no better after auxiliary training than after JEPA-only training. Every difference is within ±0.012.
@@ -133,6 +133,13 @@ These are Task 9A's controls: 20 within-mode action swaps (the same permutations
 
 - **It shows** that STL-derived losses move rollouts to where heads fitted on recorded latents read them correctly. Robustness error falls under heads that were never trained against, and the fall holds up under track resampling.
 - **It does not show** that the losses put more outcome information into the rollouts. Fresh heads, which test decodability and not alignment, find no gain over JEPA-only fine-tuning.
+- **The fresh heads used one fixed recipe.** Every fresh head used Task 8's rollout-fitted recipe:
+  - the same 512→128→1 network
+  - input noise σ = 0.3, then layer norm
+  - 200 epochs at learning rate 0.001, batches of 512, seed 42
+  - targets capped at 6.67
+
+  None of these settings was varied. A head with more capacity, less noise or longer training might decode information this recipe misses. The null result therefore means no gain this recipe can detect, not that no information is there.
 - **It does not show** that reach-and-hold structure adds ranking information beyond per-step margins. In "+both" the robustness term is a minority of the gradient. In the fairer single-term pair, robustness − margin, the ranking difference is not significant: −0.047 [−0.096, +0.010].
 - **Seeds are treated as fixed.** The intervals do not claim that a new training seed would behave the same way.
 - **Only both − margin was set as primary in advance.** The other comparisons, reader groups and metrics are uncorrected for multiple testing.
