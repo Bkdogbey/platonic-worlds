@@ -254,5 +254,5 @@ image_diagnostic:
   cpu_bfloat16: true
   log_every: 100
   boundary_band: 0.5
-  checkpoint_dir: 'checkpoints/stl_recovery/task11_images'
-  results_file: 'results/stl_recovery/task11_images.json'
+  checkpoint_dir: 'checkpoints/stl_recovery/task11_images_tars' # rerun on the original tars; the replay pilot used task11_images
+  results_file: 'results/stl_recovery/task11_images_tars.json'
